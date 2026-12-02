@@ -12,7 +12,7 @@
 - `server.js`：HTTP + WebSocket 同步伺服器（Render 免費 Node web service + Key Value；沒設 `REDIS_URL` 時用記憶體）
 - `public/`：前端（`app.js`、`parser.js` 語音／打字解析、`sw.js`、manifest、圖片）
 - `tools/ledgerctl.mjs`：命令列（記帳、列出、鏡像），給聊天記帳用
-- `test/`：`node --test test/`（解析器、同步）、`node test/ui/e2e.cjs`（兩台瀏覽器端到端，假語音）
+- `test/`：`npm test`（解析器、同步）、`node test/ui/e2e.cjs`（兩台瀏覽器端到端，假語音）
 
 ## 環境變數
 | 名稱 | 說明 |
