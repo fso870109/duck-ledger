@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: duck-ledger
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: SYNC_SECRET
+        generateValue: true
+      - key: REDIS_URL
+        sync: false

@@ -1,0 +1,18 @@
+{
+  "name": "小鴨家庭記帳本",
+  "short_name": "小鴨記帳",
+  "description": "家庭生活開銷記帳（支出專用），語音記帳、兩支手機即時同步",
+  "lang": "zh-TW",
+  "start_url": "/",
+  "id": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#E4F2FE",
+  "theme_color": "#DBEFFD",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

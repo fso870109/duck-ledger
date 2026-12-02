@@ -1,0 +1,21 @@
+{
+  "name": "duck-ledger",
+  "private": true,
+  "version": "1.0.0",
+  "description": "家庭記帳本：小鴨主題、語音記帳、QR 房間共享（支出專用）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "redis": "^4.7.1",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
