@@ -7,17 +7,41 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const CATS = ['餐飲美食', '交通出行', '生活購物', '娛樂休閒', '其他支出'];
-  // 分類規則（先符合先用）。與 ledger-data/README.md、category_rules.json 相同。
+  const CATS = ['餐飲美食', '交通出行', '生活購物', '居家帳單', '房貸／房租', '貸款／分期', '稅費', '保險', '孩子教育', '醫療保健', '娛樂休閒', '人情往來', '寵物', '訂閱服務', '其他支出'];
+  // 分類規則：由上到下，先符合者先用（比較具體的類別排前面）。與 ledger-data/README.md 相同。
   const RULES = [
-    ['餐飲美食', ['午餐', '早餐', '晚餐', '宵夜', '早午餐', '下午茶', '點心', '咖啡', '飲料', '便當', '餐', '手搖', '奶茶', '麵', '飯']],
-    ['交通出行', ['捷運', '公車', '加油', '油', '停車', '計程車', '高鐵', '悠遊卡', '火車', '台鐵', '客運', 'uber', 'UBER', 'Uber', '過路費', 'etc', 'ETC']],
-    ['生活購物', ['超市', '日用品', '全聯', '家樂福', '好市多', 'costco', 'Costco', '衣', '褲', '鞋', '家用', '水電', '電費', '水費', '瓦斯', '蝦皮', '網購']],
-    ['娛樂休閒', ['電影', '遊戲', '娛樂', 'KTV', 'ktv', '唱歌', '展覽', '演唱會']],
+    ['稅費', ['房屋稅', '地價稅', '牌照稅', '燃料稅', '燃料費', '燃料使用費', '養管費', '公路養護', '所得稅', '綜所稅', '報稅', '補充保費', '二代健保', '契稅', '印花稅', '土地增值稅', '遺產稅', '贈與稅', '滯納金', '稅金', '稅費', '繳稅', '稅']],
+    ['房貸／房租', ['房貸', '房屋貸款', '房租', '租金', '租屋', '管理費', '管委會', '車位費', '車位']],
+    ['貸款／分期', ['車貸', '機車貸', '信貸', '學貸', '就學貸款', '助學貸款', '貸款', '卡費', '信用卡', '刷卡費', '卡債', '分期', '循環利息', '還款', '利息']],
+    ['居家帳單', ['水費', '電費', '瓦斯', '水電', '電信', '網路', '寬頻', '光世代', '第四台', '有線電視', '電話費', '市話', '手機費', '手機月租', '行動電話', '帳單', '自來水', '台電', '中華電信', '遠傳', '台灣大哥大', '台哥大', '垃圾費']],
+    ['保險', ['保費', '保險', '壽險', '醫療險', '車險', '機車險', '強制險', '任意險', '產險', '意外險', '旅平險', '國民年金', '國保', '勞保', '勞健保', '健保費', '團保', '保單']],
+    ['孩子教育', ['學費', '學雜費', '註冊', '安親', '補習', '才藝', '課後', '幼兒園', '幼稚園', '托嬰', '托育', '保母', '家教', '營隊', '教材', '課本', '代辦費', '營養午餐']],
+    ['寵物', ['寵物', '貓砂', '貓糧', '狗糧', '飼料', '獸醫', '動物醫院', '貓咪', '狗狗', '毛小孩', '罐罐', '貓罐', '狗罐', '貓']],
+    ['醫療保健', ['看診', '掛號', '藥', '醫院', '診所', '門診', '牙醫', '洗牙', '看醫生', '醫藥', '醫療', '健檢', '眼科', '中醫', '針灸', '復健', '住院', '急診', '疫苗', '保健', '維他命', '部分負擔', '醫師', '物理治療']],
+    ['人情往來', ['紅包', '禮金', '孝親', '孝敬', '奠儀', '白包', '喜帖', '捐款', '捐', '贊助', '婚禮', '喜酒', '滿月', '送禮', '賀禮', '禮物', '生日禮', '份子錢', '紅白', '回禮', '伴手禮']],
+    ['訂閱服務', ['訂閱', 'netflix', 'spotify', 'youtube', 'icloud', 'disney', 'chatgpt', 'apple music', 'google one', 'hbo', 'prime', '串流', '會員費', '年費', '月費', 'kkbox', 'line音樂', 'app store']],
+    ['娛樂休閒', ['電影', '遊戲', '娛樂', 'ktv', '唱歌', '展覽', '演唱會', '健身', '運動', '打球', '保齡球', '高爾夫', '游泳', '旅遊', '旅行', '住宿', '飯店', '民宿', '機票', '露營', '按摩', 'spa', '泡湯', '樂園', '門票', '桌遊', '網咖']],
+    ['交通出行', ['捷運', '公車', '加油', '油錢', '油資', '汽油', '柴油', '停車', '計程車', '高鐵', '悠遊卡', '火車', '台鐵', '客運', 'uber', '過路費', 'etc', 'etag', '保養', '洗車', '驗車', '修車', '輪胎', '機油', 'ubike', 'youbike', '租車']],
+    ['餐飲美食', ['午餐', '早餐', '晚餐', '宵夜', '早午餐', '下午茶', '點心', '咖啡', '飲料', '便當', '餐', '手搖', '奶茶', '麵', '飯', '吃', '火鍋', '小吃', '早點', '外送']],
+    ['生活購物', ['超市', '日用品', '全聯', '家樂福', '好市多', 'costco', '衣', '褲', '鞋', '家用', '家電', '蝦皮', '網購', 'momo', 'pchome', '買菜', '菜市場', '市場', '雜貨', '洗衣', '清潔用品', '衛生紙', '尿布', '奶粉', '嬰兒', '玩具', '書', '美妝', '化妝品', '理髮', '剪髮', '美髮', '家具', 'ikea', '五金', '文具']],
   ];
-  function categorize(note) {
-    const t = String(note || '');
-    for (const [cat, kws] of RULES) for (const k of kws) if (t.includes(k)) return cat;
+  // 單字／短詞只有「整句剛好等於」才算（避免誤判，例如「手機」可能是買手機）
+  const EXACT = { 油: '交通出行', 手機: '居家帳單', 健保: '保險', 房: '房貸／房租', 車: '交通出行' };
+  // 先判斷的特例（含有 uber 字樣但其實是外送）
+  const PRE = [['餐飲美食', ['uber eats', 'ubereats', 'foodpanda', '外送']]];
+  // 別名 → 正式品項名（整句完全相同才換）
+  const ALIAS = { 汽燃費: '燃料使用費', 燃料費: '燃料使用費', 汽車燃料費: '燃料使用費', 養管費: '公路養管費', 房子稅: '房屋稅', 房稅: '房屋稅', 土地稅: '地價稅', 車牌稅: '牌照稅', 牌稅: '牌照稅', 手機帳單: '手機費', 電話帳單: '電信費', 網路帳單: '網路費', 保險費: '保費', 信用卡費: '卡費', 刷卡費: '卡費', 孝親: '孝親費', 管委會費: '管理費', 水電費: '水電費' };
+  const lc = (x) => String(x || '').toLowerCase();
+  function categorize(note, learned) {
+    const t = String(note || '').trim(); const l = lc(t);
+    if (learned && learned.length) { // 使用者改過分類的詞：最長的優先
+      let best = null;
+      for (const r of learned) { const w = lc(r.w); if (w && (l === w || l.includes(w)) && (!best || w.length > lc(best.w).length)) best = r; }
+      if (best) return best.c;
+    }
+    if (EXACT[t]) return EXACT[t];
+    for (const [cat, kws] of PRE) for (const k of kws) if (l.includes(k)) return cat;
+    for (const [cat, kws] of RULES) for (const k of kws) if (l.includes(k)) return cat;
     return '其他支出';
   }
 
@@ -26,22 +50,24 @@
   const CN_U = { 十: 10, 百: 100, 千: 1000, 萬: 10000, 万: 10000 };
   function cnToInt(s) {
     if (!s) return NaN;
-    // 口語縮寫：一百二＝120、兩千五＝2500、一萬二＝12000
-    let m = s.match(/^([一二兩两三四五六七八九])([百千萬万])([一二兩两三四五六七八九])$/);
-    if (m) return CN_D[m[1]] * CN_U[m[2]] + (CN_D[m[3]] * CN_U[m[2]]) / 10;
     if (!/[十百千萬万]/.test(s)) { // 一二零 → 120
       let out = '';
       for (const c of s) { if (!(c in CN_D)) return NaN; out += CN_D[c]; }
       return Number(out);
     }
-    let total = 0, sec = 0, num = 0;
-    for (const c of s) {
-      if (c in CN_D) num = CN_D[c];
-      else if (c in CN_U) {
+    let total = 0, sec = 0, num = 0, lastUnit = 0, prevWasUnit = false;
+    const chars = Array.from(s);
+    for (let i = 0; i < chars.length; i++) {
+      const c = chars[i];
+      if (c in CN_D) {
+        num = CN_D[c];
+        // 口語縮寫：一百二＝120、六千五＝6500、兩萬三＝23000、兩萬三千五＝23500（結尾單一數字接在百／千／萬後面）
+        if (i === chars.length - 1 && prevWasUnit && lastUnit >= 100 && c !== '零' && c !== '〇') { sec += (num * lastUnit) / 10; num = 0; }
+        prevWasUnit = false;
+      } else if (c in CN_U) {
         const u = CN_U[c];
-        if (u === 10000) { total += (sec + num || 1) * u; sec = 0; }
-        else sec += (num || 1) * u;
-        num = 0;
+        if (u === 10000) { total += (sec + num || 1) * u; sec = 0; } else sec += (num || 1) * u;
+        num = 0; lastUnit = u; prevWasUnit = true;
       } else return NaN;
     }
     return total + sec + num;
@@ -54,28 +80,30 @@
     [/塊錢/g, '塊'],
     [/[圓园]/g, '元'],
   ];
-  const HOMO = ['午五武舞伍', '餐參蠶殘慘', '咖卡', '啡非飛妃', '捷結截節潔姐', '運雲韻暈', '晚碗', '早棗', '夜葉', '宵消銷小', '飲引印隱', '料廖', '便篇偏', '當檔擋', '超抄吵', '市是事世式', '日一', '用勇永', '品平評拼', '水睡', '電店店墊', '電影', '遊油郵由', '戲系細', '娛魚餘於', '樂勒', '計記既季', '程成城', '車扯', '公工功', '高告糕', '鐵貼', '停挺廷', '油遊由郵', '悠優憂', '加家佳嘉', '全泉', '聯連', '衣一依醫', '家加佳', '麵面', '飯犯範'];
-  const HMAP = {};
-  HOMO.forEach((g) => { const k = g[0]; for (const c of g) if (!(c in HMAP)) HMAP[c] = k; });
-  const hk = (s) => Array.from(s).map((c) => HMAP[c] || c).join('');
+  // 同音／近音字群（只在「整個詞」都對得上時才換成正確詞）
+  const HOMO = ['午五武舞伍', '餐參蠶殘慘', '咖卡', '啡非飛妃', '捷結截節潔姐', '運雲韻暈', '晚碗', '早棗', '宵消銷小', '飲引印隱', '便篇偏', '當檔擋', '超抄吵', '市是事世式', '用勇永', '品平評拼', '水睡', '電店墊', '遊油郵由', '戲系細', '娛魚餘於', '樂勒', '計記既季', '程成城', '公工功', '高告糕', '鐵貼', '停挺廷', '悠優憂', '加家佳嘉', '全泉', '聯連', '衣依醫', '麵面',
+    '稅睡歲說', '房防仿', '屋烏', '地第弟', '價家假嫁架', '牌排派', '照招', '燃然', '費肺沸肥', '貸代待袋帶戴', '車扯', '信新心', '卡咖', '保寶飽堡', '險顯', '學雪', '親青清輕', '補布', '習洗席', '掛卦', '號好浩', '看砍', '診珍針真陣', '紅洪宏虹', '包胞', '孝笑校效', '禮李里裡理', '金今巾', '訂定', '閱越悅', '寵蟲', '瓦華', '斯思司私', '管館', '理里', '網往', '路陸', '租組', '安案', '藥要'];
+  const HMAP = {}; // 字 → 所屬的字群（一個字可屬於多個群）
+  HOMO.forEach((g, gi) => { for (const c of g) (HMAP[c] = HMAP[c] || []).push(gi); });
+  const sameSound = (a, b) => a === b || (HMAP[a] && HMAP[b] && HMAP[a].some((x) => HMAP[b].includes(x)));
   // 常聽到的詞（比對用）
-  const VOCAB = ['午餐', '早餐', '晚餐', '宵夜', '早午餐', '下午茶', '咖啡', '飲料', '便當', '捷運', '公車', '加油', '停車', '計程車', '高鐵', '悠遊卡', '超市', '日用品', '水電', '電費', '水費', '瓦斯', '電影', '遊戲', '娛樂', '全聯', '衣服', '家用', '點心', '手搖', '奶茶'];
+  const VOCAB = ['午餐', '早餐', '晚餐', '宵夜', '早午餐', '下午茶', '咖啡', '飲料', '便當', '捷運', '公車', '加油', '停車', '計程車', '高鐵', '悠遊卡', '超市', '日用品', '水電', '電費', '水費', '瓦斯', '電影', '遊戲', '娛樂', '全聯', '衣服', '家用', '點心', '手搖', '奶茶',
+    '房屋稅', '地價稅', '牌照稅', '燃料費', '燃料使用費', '所得稅', '房貸', '房租', '車貸', '信貸', '學貸', '卡費', '管理費', '電信費', '網路費', '保費', '壽險', '車險', '學費', '安親', '補習', '才藝', '看診', '掛號', '藥局', '紅包', '禮金', '孝親', '孝親費', '寵物', '訂閱', '第四台', '手機費', '保險', '稅金'];
+  const VSORT = VOCAB.slice().sort((x, y) => y.length - x.length).map((n) => Array.from(n));
   function fixHeard(t) {
     if (!t) return t;
     VFIX.forEach(([re, s]) => { t = t.replace(re, s); });
-    const V = VOCAB.slice().sort((a, b) => b.length - a.length).map((n) => [n, hk(n)]);
     const chars = Array.from(t);
-    const H = chars.map((c) => HMAP[c] || c);
-    let out = '';
-    let i = 0;
+    let out = ''; let i = 0;
     while (i < chars.length) {
       let hit = null;
-      for (const [n, h] of V) {
-        const L = Array.from(n).length;
-        if (i + L > chars.length) continue;
-        if (H.slice(i, i + L).join('') === h) { hit = [n, L]; break; }
+      for (const n of VSORT) {
+        if (i + n.length > chars.length) continue;
+        let ok = true;
+        for (let j = 0; j < n.length; j++) if (!sameSound(chars[i + j], n[j])) { ok = false; break; }
+        if (ok) { hit = n; break; }
       }
-      if (hit) { out += hit[0]; i += hit[1]; } else { out += chars[i]; i += 1; }
+      if (hit) { out += hit.join(''); i += hit.length; } else { out += chars[i]; i += 1; }
     }
     return out;
   }
@@ -103,6 +131,7 @@
     let t = fixHeard(String(raw || ''));
     // 全形數字、貨幣符號
     t = t.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/[Ｎ][Ｔ]\$?/g, '');
+    t = t.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
     t = t.replace(/NT\$?|新台幣|台幣|\$|＄/gi, '').replace(/[，,。；;]/g, ' | ');
     // 保護含數字的店名
     const prot = [];
@@ -179,9 +208,10 @@
         note = note.replace(new RegExp(PH + '(\\d+)' + PH, 'g'), (mm, i) => prot[+i]);
         note = note.replace(/\s+/g, ' ');
         if (!note) note = '其他';
+        if (ALIAS[note]) note = ALIAS[note];
         if (Array.from(note).length > 20) note = Array.from(note).slice(0, 20).join('');
         const amount = Math.round(it.amount * 100) / 100;
-        return { note, amount, category: categorize(note), date: it.date || null };
+        return { note, amount, category: categorize(note, opts.learned), date: it.date || null };
       })
       .filter((it) => it.amount > 0 && it.amount < 10000000);
     if (!result.items.length) result.error = '沒聽到金額';
@@ -232,5 +262,5 @@
   const CANCEL_RE = /^(取消|不要|錯了|不對|算了)$/;
   const UNDO_RE = /^(復原|還原|撤銷|刪掉|刪除|刪掉上一筆|刪除上一筆)$/;
 
-  return { CATS, RULES, categorize, cnToInt, fixHeard, parse, pickAlt, scoreParse, srKey, srDedup, srJoin, addDays, taipeiToday, CONFIRM_RE, CANCEL_RE, UNDO_RE };
+  return { CATS, RULES, EXACT, ALIAS, categorize, cnToInt, fixHeard, parse, pickAlt, scoreParse, srKey, srDedup, srJoin, addDays, taipeiToday, CONFIRM_RE, CANCEL_RE, UNDO_RE };
 });

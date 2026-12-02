@@ -92,7 +92,6 @@ async function redisStore(url) {
 
 /* ---------- 工具 ---------- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
-const CATS = ['餐飲美食', '交通出行', '生活購物', '娛樂休閒', '其他支出'];
 const ipOf = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 const buckets = new Map();
 function limited(key, max, windowMs, consume = true) {
@@ -117,16 +116,27 @@ function readBody(req, max = 1.5e6) {
   });
 }
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+const isDoc = (id) => /^[rk]_[A-Za-z0-9_-]{4,38}$/.test(id);
 function cleanEntry(c) {
   if (!c || typeof c !== 'object') return null;
-  const id = str(c.id, 40); if (!/^[A-Za-z0-9_-]{6,40}$/.test(id)) return null;
+  const id = str(c.id, 40);
   const u = Number(c.u); if (!Number.isFinite(u) || u <= 0) return null;
+  if (isDoc(id)) { // 固定支出範本（r_）與「改過分類的詞」（k_）：以 JSON 字串存放，同樣最後寫入者勝
+    const d = { id, u: Math.floor(u) };
+    if (c.x) { d.x = 1; d.j = ''; return d; }
+    const j = typeof c.j === 'string' ? c.j : ''; if (!j || j.length > 900) return null;
+    try { const o = JSON.parse(j); if (!o || typeof o !== 'object') return null; } catch (e) { return null; }
+    d.j = j; return d;
+  }
+  if (!/^[A-Za-z0-9_-]{6,40}$/.test(id)) return null;
   const e = { id, u: Math.floor(u) };
-  if (c.x) { e.x = 1; e.d = /^\d{4}-\d{2}-\d{2}$/.test(c.d || '') ? c.d : '2000-01-01'; e.t = '00:00'; e.c = CATS[4]; e.n = ''; e.a = 0; e.by = str(c.by, 20); return e; }
-  const a = Number(c.a); if (!Number.isFinite(a) || a <= 0 || a >= 1e8) return null;
+  if (c.x) { e.x = 1; e.d = /^\d{4}-\d{2}-\d{2}$/.test(c.d || '') ? c.d : '2000-01-01'; e.t = '00:00'; e.c = '其他支出'; e.n = ''; e.a = 0; e.by = str(c.by, 20); return e; }
+  const a = Number(c.a); if (!Number.isFinite(a) || a <= 0 || a >= 1e9) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.d || '')) return null;
   e.d = c.d; e.t = /^\d{2}:\d{2}$/.test(c.t || '') ? c.t : '00:00';
-  e.c = CATS.includes(c.c) ? c.c : CATS[4]; e.n = str(c.n, 40); e.a = Math.round(a * 100) / 100; e.by = str(c.by, 20);
+  e.c = str(c.c, 12) || '其他支出'; e.n = str(c.n, 40); e.a = Math.round(a * 100) / 100; e.by = str(c.by, 20);
+  if (c.rt && /^[A-Za-z0-9_-]{4,40}$/.test(String(c.rt))) e.rt = String(c.rt);
+  if (c.dd && /^\d{4}-\d{2}-\d{2}$/.test(String(c.dd))) e.dd = c.dd;
   return e;
 }
 
@@ -167,7 +177,7 @@ async function main() {
     let body; try { body = await readBody(req); } catch (e) { return send(res, e.message === 'too_large' ? 413 : 400, { error: e.message }); }
 
     if (url.pathname === '/api/room/create') {
-      if (limited('create:' + ip, 6, 3600e3)) return send(res, 429, { error: 'too_many' });
+      if (limited('create:' + ip, Number(process.env.CREATE_LIMIT || 6), 3600e3)) return send(res, 429, { error: 'too_many' });
       if ((await store.count()) >= MAX_ROOMS) return send(res, 503, { error: 'full' });
       const code = newCode(); const r = rid(code); const did = crypto.randomBytes(9).toString('base64url');
       await store.ensure(r, Date.now());
@@ -202,7 +212,8 @@ async function main() {
           { const r2 = await store.apply(a.r, changes); result = { ...r2 }; if (result.size > MAX_ENTRIES) throw new Error('room_overflow'); }
         }
         const rev = (await store.meta(a.r)).rev;
-        const list = reset ? await store.since(a.r, 0) : rev > since ? await store.since(a.r, since) : [];
+        let list = reset ? await store.since(a.r, 0) : rev > since ? await store.since(a.r, since) : [];
+        if (!(Number(body.v) >= 2)) list = list.filter((e) => !isDoc(e.id)); // 舊版 App 看不懂範本／規則
         return { rev, changes: list, reset, accepted: result.accepted };
       }).catch((e) => ({ error: e.message }));
       if (out.error) return send(res, 400, out);
@@ -272,5 +283,5 @@ async function main() {
   console.log('[duck-ledger] listening on', PORT);
   return { server, store };
 }
-module.exports = { main, cleanCode, newCode };
+module.exports = { main, cleanCode, newCode, cleanEntry };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

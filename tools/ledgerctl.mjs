@@ -4,7 +4,12 @@
 // 用法：
 //   ledgerctl.mjs init  [--url https://duck-ledger.onrender.com]   建立新房間，存設定檔（只需一次）
 //   ledgerctl.mjs join  <房間代碼> [--url ...]                     加入既有房間
-//   ledgerctl.mjs add   "午餐 120"  [--date YYYY-MM-DD]            記一筆或多筆（可說「昨天」「11/25」）
+//   ledgerctl.mjs add   "房屋稅 六千五" [--date YYYY-MM-DD]       記一筆或多筆（15 類自動分類，可說「昨天」「11/25」）
+//   ledgerctl.mjs due                                                列出待繳的固定支出（含逾期）
+//   ledgerctl.mjs fixed                                              列出所有固定支出範本
+//   ledgerctl.mjs paid  <範本名稱|id> [金額] [--date YYYY-MM-DD]     記錄「已繳」（記在到期日，並標記為該期已繳）
+//   ledgerctl.mjs learn <品項> <分類名稱>                            教系統：以後這個品項歸這一類（全家共用）
+//   ledgerctl.mjs cats                                               印出 15 個分類與說明
 //   ledgerctl.mjs list  [--month YYYY-MM] [--limit 20]
 //   ledgerctl.mjs del   <id前綴|last>                               刪除一筆
 //   ledgerctl.mjs mirror                                             拉最新資料寫到 ledger.json（備份／離線查看）
@@ -16,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const P = require(path.join(here, '../public/parser.js'));
+const RC = require(path.join(here, '../public/recur.js'));
 const DIR = process.env.LEDGER_PRIVATE_DIR || '/workspace/ledger-data/private';
 const CFG = path.join(DIR, 'room.json');
 const CACHE = path.join(DIR, 'cache.json');
@@ -47,17 +53,18 @@ async function post(url, p, body, token, tries = 5) {
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 async function sync(cfg, changes = []) {
-  const cache = rd(CACHE, { since: 0, entries: {} });
-  if (cache.rid !== cfg.rid) { cache.since = 0; cache.entries = {}; cache.rid = cfg.rid; }
+  const cache = rd(CACHE, { since: 0, entries: {}, docs: {} }); cache.docs = cache.docs || {};
+  if (cache.rid !== cfg.rid) { cache.since = 0; cache.entries = {}; cache.docs = {}; cache.rid = cfg.rid; }
+  const isDoc = (id) => /^[rk]_/.test(id); const store = (c) => (isDoc(c.id) ? cache.docs : cache.entries);
   const send = changes.map((c) => ({ ...c }));
-  let res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: cache.since, changes: send, deviceName: BOT }, cfg.token);
+  let res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: cache.since, changes: send, deviceName: BOT, v: 2 }, cfg.token);
   if (res.status === 401) throw new Error('房間權杖無效（可能被移除或伺服器金鑰變更），請重新 join');
   if (res.body.reset) { // 伺服器資料遺失：把快取的資料補傳
-    res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: 0, changes: Object.values(cache.entries).concat(send), deviceName: BOT }, cfg.token);
-    cache.entries = {};
+    res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: 0, changes: Object.values(cache.entries).concat(Object.values(cache.docs), send), deviceName: BOT, v: 2 }, cfg.token);
+    cache.entries = {}; cache.docs = {};
   }
-  for (const c of res.body.changes || []) { const cur = cache.entries[c.id]; if (!cur || cur.u <= c.u) cache.entries[c.id] = c; }
-  send.forEach((c) => { if (!cache.entries[c.id] || cache.entries[c.id].u < c.u) cache.entries[c.id] = { ...c, r: res.body.rev }; });
+  for (const c of res.body.changes || []) { const st = store(c); const cur = st[c.id]; if (!cur || cur.u <= c.u) st[c.id] = c; }
+  send.forEach((c) => { const st = store(c); if (!st[c.id] || st[c.id].u < c.u) st[c.id] = { ...c, r: res.body.rev }; });
   cache.since = res.body.rev; wr(CACHE, cache);
   return { cache, res };
 }
@@ -66,6 +73,10 @@ function writeMirror(cache) {
   fs.writeFileSync(MIRROR, JSON.stringify({ _note: '鏡像備份：資料以雲端房間為準（ledgerctl.mjs mirror 更新）', entries }, null, 1), { mode: 0o600 });
   return entries.length;
 }
+const docsOf = (cache, k) => Object.values(cache.docs || {}).filter((d) => d.id[0] === k && !d.x).map((d) => { try { return Object.assign(JSON.parse(d.j), { id: d.id }); } catch { return null; } }).filter(Boolean);
+const learnedOf = (cache) => docsOf(cache, 'k').filter((x) => x.w && x.c);
+const hash36 = (str) => { let h = 5381; for (const ch of String(str).toLowerCase()) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
+const today = () => nowTW().toISOString().slice(0, 10);
 function needCfg() { const c = rd(CFG, null); if (!c) { console.error('尚未設定房間：先執行 init 或 join'); process.exit(2); } return c; }
 
 try {
@@ -77,8 +88,9 @@ try {
     wr(CFG, { url, code: r.body.code, rid: r.body.rid, did: r.body.did, token: r.body.token, created: new Date().toISOString() });
     console.log('房間已設定，設定檔：' + CFG + '（權限 600，內含代碼與權杖，請勿貼出）');
   } else if (cmd === 'add') {
-    const cfg = needCfg(); const text = args.join(' ').trim(); const forced = flag('date');
-    const r = P.parse(text.replace(/--date.*/, ''), { today: nowTW().toISOString().slice(0, 10) });
+    const cfg = needCfg(); const forced = flag('date'); const text = args.join(' ').trim();
+    const { cache: c0 } = await sync(cfg); // 先拉最新的「分類記憶」
+    const r = P.parse(text, { today: today(), learned: learnedOf(c0) });
     if (r.error) { console.error('解析失敗：' + r.error + '（格式：品項 金額，例如「午餐 120」）'); process.exit(3); }
     const t = nowTW(); const hm = pad(t.getUTCHours()) + ':' + pad(t.getUTCMinutes());
     const base = Date.now();
@@ -86,7 +98,7 @@ try {
     const { res } = await sync(cfg, changes);
     if (res.body.accepted < changes.length) console.error('警告：只有 ' + res.body.accepted + '/' + changes.length + ' 筆被伺服器接受');
     changes.forEach((c) => console.log(`已記：${c.d.slice(5).replace('-', '/')} ${c.t}｜${c.c}｜${c.n}｜- ${money(c.a)}｜id ${c.id.slice(-6)}`));
-    const m = c => c.d.slice(0, 7); const cache = rd(CACHE, { entries: {} });
+    const cache = rd(CACHE, { entries: {} });
     const mo = changes[0].d.slice(0, 7); const tot = Object.values(cache.entries).filter((e) => !e.x && e.d.startsWith(mo)).reduce((s, e) => s + e.a, 0);
     console.log(`${mo} 月累計：${money(tot)}`);
     writeMirror(cache);
@@ -105,6 +117,33 @@ try {
     if (!e) { console.error('找不到這筆'); process.exit(3); }
     await sync(cfg, [{ ...e, x: 1, u: Math.max(Date.now(), e.u + 1) }]);
     console.log(`已刪除：${e.d} ${e.n} - ${money(e.a)}`); writeMirror(rd(CACHE, { entries: {} }));
+  } else if (cmd === 'cats') {
+    P.CATS.forEach((c) => console.log(c));
+  } else if (cmd === 'learn') {
+    const cfg = needCfg(); const [w, c] = args; if (!w || !P.CATS.includes(c)) { console.error('用法：learn <品項> <分類>；分類必須是：' + P.CATS.join('、')); process.exit(3); }
+    const { cache } = await sync(cfg); const id = 'k_' + hash36(w); const old = cache.docs[id];
+    await sync(cfg, [{ id, u: Math.max(Date.now(), old ? old.u + 1 : 0), j: JSON.stringify({ w, c }) }]); console.log(`已記住：「${w}」→ ${c}（全家共用）`);
+  } else if (cmd === 'fixed' || cmd === 'due') {
+    const cfg = needCfg(); const { cache } = await sync(cfg); const ts = docsOf(cache, 'r'); const live = Object.values(cache.entries).filter((e) => !e.x);
+    if (cmd === 'fixed') {
+      if (!ts.length) console.log('還沒有固定支出。到 App「我的 → 固定支出」從建議範本加入。');
+      ts.forEach((t) => console.log(`${t.on && RC.valid(t) ? '●' : '○'} ${t.n}｜${t.c}｜${RC.describe(t)}｜${t.a ? money(t.a) : '金額未設'}｜id ${t.id.slice(-6)}`));
+    } else {
+      const l = RC.dueList(ts, live, today());
+      if (!l.length) console.log('目前沒有待繳項目。');
+      l.forEach((x) => console.log(`${x.due.slice(5).replace('-', '/')}｜${x.t.n}｜${x.overdue ? '已逾期 ' + -x.days + ' 天' : x.days === 0 ? '今天到期' : x.days + ' 天後到期'}｜${x.t.a ? money(x.t.a) : '金額未設'}｜id ${x.t.id.slice(-6)}`));
+    }
+  } else if (cmd === 'paid') {
+    const cfg = needCfg(); const forced = flag('date'); const key = args.shift(); const amt = args.length ? Number(String(args[0]).replace(/,/g, '')) : null;
+    const { cache } = await sync(cfg); const ts = docsOf(cache, 'r'); const live = Object.values(cache.entries).filter((e) => !e.x);
+    const t = ts.find((x) => x.id.endsWith(key || '#') || x.n === key) || ts.find((x) => key && x.n.includes(key));
+    if (!t) { console.error('找不到這個固定支出：' + key + '（先用 fixed 查看）'); process.exit(3); }
+    const due = forced || (RC.dueList([{ ...t, on: true }], live, today())[0] || {}).due;
+    if (!due) { console.error('這個固定支出目前沒有待繳的期別'); process.exit(3); }
+    const a = amt || t.a; if (!(a > 0)) { console.error('請提供金額，例如：paid ' + t.n + ' 6500'); process.exit(3); }
+    const now = nowTW(); const e = { id: uid(), d: due, t: due === today() ? pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes()) : '12:00', c: t.c, n: t.n, a, by: BOT, u: Date.now(), rt: t.id, dd: due };
+    await sync(cfg, [e]); console.log(`已記（已繳）：${due.slice(5).replace('-', '/')}｜${e.c}｜${e.n}｜- ${money(a)}｜id ${e.id.slice(-6)}`);
+    writeMirror(rd(CACHE, { entries: {} }));
   } else if (cmd === 'mirror') {
     const cfg = needCfg(); const { cache } = await sync(cfg); console.log('已寫入 ' + MIRROR + '：' + writeMirror(cache) + ' 筆');
   } else if (cmd === 'invite') {

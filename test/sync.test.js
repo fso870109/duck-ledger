@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const WebSocket = require('ws');
-process.env.PORT = '0'; process.env.SYNC_SECRET = 'test-secret';
+process.env.PORT = '0'; process.env.SYNC_SECRET = 'test-secret'; process.env.CREATE_LIMIT = '100';
 delete process.env.REDIS_URL;
 const { main, cleanCode } = require('../server.js');
 
@@ -71,7 +71,35 @@ test('邀請連結 manifest 與靜態檔', async () => {
   assert.strictEqual((await fetch(base + '/../server.js')).status, 404);
 });
 
+test('擴充：新分類、舊分類、rt/dd、範本與分類記憶（r_ / k_）同步；舊版 App 不會收到範本', async () => {
+  const A = (await call('/api/room/create', { deviceName: 'A' })).body;
+  const B = (await call('/api/room/join', { code: A.code, deviceName: 'B' })).body;
+  const tpl = { id: 'r_abc123', u: 5000, j: JSON.stringify({ n: '房屋稅', c: '稅費', f: 'y', m: 5, d: 31, lead: 30, on: true, s: '2026-12-03', src: 'house-tax' }) };
+  const kw = { id: 'k_zz91', u: 5001, j: JSON.stringify({ w: '阿嬤', c: '人情往來' }) };
+  const ents = [E('old001', 120, 6000, { c: '餐飲美食' }), E('new001', 6500, 6001, { c: '稅費', n: '房屋稅', rt: 'r_abc123', dd: '2026-05-31' }), E('new002', 23000, 6002, { c: '房貸／房租', n: '房貸' })];
+  let r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 2, changes: [tpl, kw, ...ents] }, A.token);
+  assert.strictEqual(r.body.accepted, 5);
+  r = await call('/api/sync', { rid: B.rid, did: B.did, since: 0, v: 2, changes: [] }, B.token);
+  const by = Object.fromEntries(r.body.changes.map((x) => [x.id, x]));
+  assert.strictEqual(by.old001.c, '餐飲美食'); assert.strictEqual(by.new001.c, '稅費'); assert.strictEqual(by.new001.rt, 'r_abc123'); assert.strictEqual(by.new001.dd, '2026-05-31');
+  assert.strictEqual(by.new002.c, '房貸／房租'); assert.deepStrictEqual(JSON.parse(by.r_abc123.j).f, 'y'); assert.strictEqual(JSON.parse(by.k_zz91.j).c, '人情往來');
+  // 舊版 App（沒帶 v）只拿到記帳資料
+  r = await call('/api/sync', { rid: B.rid, did: B.did, since: 0, changes: [] }, B.token);
+  assert.ok(r.body.changes.every((x) => !/^[rk]_/.test(x.id))); assert.strictEqual(r.body.changes.length, 3);
+  // 範本最後寫入者勝、可刪除（墓碑）
+  r = await call('/api/sync', { rid: B.rid, did: B.did, since: 0, v: 2, changes: [{ id: 'r_abc123', u: 9000, j: JSON.stringify({ n: '房屋稅', c: '稅費', f: 'y', m: 5, d: 31, a: 6500 }) }] }, B.token);
+  assert.strictEqual(JSON.parse(r.body.changes.find((x) => x.id === 'r_abc123').j).a, 6500);
+  r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 2, changes: [{ id: 'r_abc123', u: 8000, j: JSON.stringify({ n: 'old' }) }] }, A.token);
+  assert.strictEqual(r.body.accepted, 0);
+  r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 2, changes: [{ id: 'k_zz91', u: 9500, x: 1 }] }, A.token);
+  assert.ok(r.body.changes.find((x) => x.id === 'k_zz91').x);
+  // 壞的範本被拒
+  r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 2, changes: [{ id: 'r_bad111', u: 1, j: 'not json' }, { id: 'r_big111', u: 1, j: JSON.stringify({ n: 'x'.repeat(1000) }) }] }, A.token);
+  assert.strictEqual(r.body.accepted, 0);
+});
+
 test('代碼猜測鎖定', async () => {
   let last; for (let i = 0; i < 17; i++) last = await call('/api/room/join', { code: 'ABCDEFGHJKMN' });
   assert.ok([400, 429].includes(last.status)); assert.strictEqual(last.status, 429);
 });
+

@@ -85,6 +85,55 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak(u){ window.__spoken
   await A.locator('.lrow', { hasText: '超市' }).first().click(); await A.waitForSelector('#edel'); await A.click('#edel');
   try { await B.waitForFunction(() => !document.querySelector('#app').innerText.includes('超市'), null, { timeout: 8000 }); ok(true, '刪除 → B 的列表消失'); } catch (e) { console.log(JSON.stringify(await A.evaluate(() => ({ e: Object.values(window.__duck.S.entries), d: window.__duck.S.dirty, ui: window.__duck.ui }))), JSON.stringify(await B.evaluate(() => ({ e: Object.values(window.__duck.S.entries), d: window.__duck.S.dirty, s: window.__duck.S.since }))), await B.evaluate(() => document.body.innerText)); throw e; }
 
+  console.log('新分類：說「房屋稅 六千五」等句子 → 正確分類');
+  const typeIt = async (P, txt) => { try { await P.click('[data-act=type]', { timeout: 4000 }); } catch (e) { console.log('SHEET:', await P.evaluate(() => document.querySelector('#sheet').className + ' | ' + document.querySelector('#sheet').innerText)); throw e; } await P.fill('#qt', txt); await P.keyboard.press('Enter'); };
+  for (const [txt, note, amt, cat] of [['房屋稅 六千五', '房屋稅', 6500, '稅費'], ['房貸 兩萬三', '房貸', 23000, '房貸／房租'], ['水費 四百五十', '水費', 450, '居家帳單'], ['保費 一萬兩千', '保費', 12000, '保險']]) {
+    await typeIt(A, txt);
+    await B.waitForFunction((n) => Object.values(window.__duck.S.entries).some((e) => e.n === n && !e.x), note, { timeout: 8000 });
+    const e = await B.evaluate((n) => Object.values(window.__duck.S.entries).find((e) => e.n === n && !e.x), note);
+    ok(e.a === amt && e.c === cat, `「${txt}」→ ${note} ${amt} ${cat}（B 端同步看到）`);
+  }
+  console.log('自訂品項 → 改分類 → 系統記住（全家共用）');
+  await typeIt(A, '小明家 500');
+  await A.waitForFunction(() => Object.values(window.__duck.S.entries).some((e) => e.n === '小明家'), null, { timeout: 5000 });
+  ok(await A.evaluate(() => Object.values(window.__duck.S.entries).find((e) => e.n === '小明家').c) === '其他支出', '未知品項先歸「其他支出」');
+  await A.click('[data-act=tab][data-v=records]'); await A.locator('.lrow', { hasText: '小明家' }).first().click(); await A.waitForSelector('#ea');
+  await A.locator('#ec [data-cat=人情往來]').click(); await A.click('#esave');
+  await B.waitForFunction(() => Object.values(window.__duck.S.docs || {}).some((d) => !d.x && /^k_/.test(d.id)), null, { timeout: 8000 });
+  ok(true, 'B 收到同步的分類記憶');
+  await typeIt(B, '小明家 300');
+  await B.waitForFunction(() => Object.values(window.__duck.S.entries).some((e) => e.n === '小明家' && e.a === 300), null, { timeout: 5000 });
+  ok(await B.evaluate(() => Object.values(window.__duck.S.entries).find((e) => e.n === '小明家' && e.a === 300).c) === '人情往來', 'B 下次輸入「小明家」自動歸「人情往來」');
+
+  console.log('固定支出：建立 → 首頁提醒 → 已繳 → 提醒消失 → 兩台同步');
+  await A.click('[data-act=tab][data-v=me]'); await A.click('[data-act=tab][data-v=fixed]');
+  ok(await A.locator('.srow').count() >= 8, '建議範本列表顯示（' + await A.locator('.srow').count() + ' 筆）');
+  ok(await A.locator('.srow', { hasText: '房屋稅' }).innerText().then((t) => t.includes('已查證')), '房屋稅：已查證期間');
+  ok(await A.locator('.srow', { hasText: '房貸' }).first().innerText().then((t) => t.includes('請自行確認')), '房貸：請自行確認（未預設）');
+  await A.click('[data-act=tpl-new]'); await A.waitForSelector('#tn');
+  const day = await A.evaluate(() => new Date().getDate());
+  await A.fill('#tn', '管理費'); await A.fill('#ta', '2500'); await A.selectOption('#tc', '居家帳單'); await A.selectOption('#tf', 'm'); await A.fill('#td', String(day)); await A.fill('#tl', '3'); await A.click('#tsave');
+  await A.waitForFunction(() => document.body.innerText.includes('待繳提醒') && document.body.innerText.includes('今天到期'), null, { timeout: 5000 });
+  ok(true, '今天到期 → 顯示在待繳提醒');
+  await B.waitForFunction(() => Object.values(window.__duck.S.docs || {}).some((d) => !d.x && /^r_/.test(d.id)), null, { timeout: 8000 }); ok(true, 'B 也收到這個固定支出');
+  await A.click('[data-act=tab][data-v=home]');
+  ok(await A.locator('.duecard').count() === 1, '首頁出現提醒卡');
+  await A.locator('.duecard [data-act=paid]').first().click(); await A.waitForSelector('#psave'); await A.click('#psave');
+  await B.waitForFunction(() => Object.values(window.__duck.S.entries).some((e) => e.n === '管理費' && e.a === 2500 && e.rt && e.dd && !e.x), null, { timeout: 8000 });
+  const pe = await B.evaluate(() => Object.values(window.__duck.S.entries).find((e) => e.n === '管理費'));
+  ok(pe.c === '居家帳單' && pe.rt.startsWith('r_') && /^\d{4}-\d\d-\d\d$/.test(pe.dd), '已繳 → 記了「管理費 2500 居家帳單」，帶 rt/dd，B 同步看到');
+  await A.waitForFunction(() => !document.querySelector('.duecard'), null, { timeout: 5000 }); ok(true, '已繳後 A 的提醒消失');
+  await B.click('[data-act=tab][data-v=home]'); await sleep(300);
+  ok(await B.locator('.duecard').count() === 0, 'B 的提醒也消失');
+
+  console.log('舊版資料（舊分類、沒有範本欄位）→ 直接可用');
+  const Cc = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await Cc.addInitScript(() => { if (!localStorage.getItem('duck.ledger.v1')) { const dd = (() => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })(); localStorage.setItem('duck.ledger.v1', JSON.stringify({ room: null, name: '', welcomed: true, since: 0, dirty: {}, set: {}, entries: { o1: { id: 'o1', a: 120, c: '餐飲美食', n: '午餐', d: dd, t: '12:00', u: 1 }, o2: { id: 'o2', a: 300, c: '娛樂休閒', n: '電影', d: dd, t: '13:00', u: 2 }, o3: { id: 'o3', a: 99, c: '不存在的分類', n: '怪', d: dd, t: '14:00', u: 3 } } })); } });
+  const C = await Cc.newPage(); let cerr = 0; C.on('pageerror', () => cerr++); await C.goto(BASE + '/'); await C.waitForFunction(() => document.body.innerText.includes('本月總支出'));
+  ok(cerr === 0 && (await C.locator('body').innerText()).includes('$519'), '舊資料載入、總額 $519 正確、沒有錯誤');
+  await C.click('[data-act=tab][data-v=records]'); ok((await C.locator('body').innerText()).includes('午餐') && (await C.locator('body').innerText()).includes('怪'), '舊記錄（含未知分類）都顯示');
+  await Cc.close();
+
   if (!REMOTE) {
   console.log('伺服器資料遺失（模擬免費方案重啟）→ 自動補回');
   await stopSrv(); await startSrv(); await sleep(300);
