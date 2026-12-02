@@ -3,11 +3,11 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const { chromium } = require('playwright-core');
-const PORT = Number(process.env.E2E_PORT || 18791), BASE = 'http://127.0.0.1:' + PORT;
+const PORT = Number(process.env.E2E_PORT || 18791), REMOTE = process.env.E2E_BASE || '', BASE = REMOTE || 'http://127.0.0.1:' + PORT;
 const ENV = Object.assign({}, process.env, { PORT: String(PORT), SYNC_SECRET: 'e2e-secret' }); delete ENV.REDIS_URL;
 let srv;
-const startSrv = () => new Promise((res) => { srv = spawn('node', [path.join(__dirname, '../../server.js')], { env: ENV, stdio: ['ignore', 'pipe', 'inherit'] }); srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(); }); });
-const stopSrv = () => new Promise((res) => { if (!srv) return res(); srv.on('exit', res); srv.kill(); });
+const startSrv = () => new Promise((res) => { if (REMOTE) return res(); srv = spawn('node', [path.join(__dirname, '../../server.js')], { env: ENV, stdio: ['ignore', 'pipe', 'inherit'] }); srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(); }); });
+const stopSrv = () => new Promise((res) => { if (REMOTE || !srv) return res(); srv.on('exit', res); srv.kill(); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✔', m); } else { fail++; console.log('  ✖', m); } };
@@ -85,6 +85,7 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak(u){ window.__spoken
   await A.locator('.lrow', { hasText: '超市' }).first().click(); await A.waitForSelector('#edel'); await A.click('#edel');
   try { await B.waitForFunction(() => !document.querySelector('#app').innerText.includes('超市'), null, { timeout: 8000 }); ok(true, '刪除 → B 的列表消失'); } catch (e) { console.log(JSON.stringify(await A.evaluate(() => ({ e: Object.values(window.__duck.S.entries), d: window.__duck.S.dirty, ui: window.__duck.ui }))), JSON.stringify(await B.evaluate(() => ({ e: Object.values(window.__duck.S.entries), d: window.__duck.S.dirty, s: window.__duck.S.since }))), await B.evaluate(() => document.body.innerText)); throw e; }
 
+  if (!REMOTE) {
   console.log('伺服器資料遺失（模擬免費方案重啟）→ 自動補回');
   await stopSrv(); await startSrv(); await sleep(300);
   await A.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -96,6 +97,7 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak(u){ window.__spoken
   ok(cnt === cntA && cnt >= 3, '兩台資料一致（各 ' + cnt + '/' + cntA + ' 筆），舊資料已重新上傳');
   const res = await (await fetch(BASE + '/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (await A.evaluate(() => window.__duck.S.room.token)) }, body: JSON.stringify({ rid: await A.evaluate(() => window.__duck.S.room.rid), did: await A.evaluate(() => window.__duck.S.room.did), since: 0, changes: [] }) })).json();
   ok(res.changes.filter((e) => !e.x).length === cnt, '伺服器上的筆數 = ' + cnt);
+  }
 
   await browser.close(); await stopSrv();
   console.log(`\n${pass} 通過，${fail} 失敗`); process.exit(fail ? 1 : 0);
