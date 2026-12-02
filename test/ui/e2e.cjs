@@ -106,7 +106,7 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak(u){ window.__spoken
   ok(await B.evaluate(() => Object.values(window.__duck.S.entries).find((e) => e.n === '小明家' && e.a === 300).c) === '人情往來', 'B 下次輸入「小明家」自動歸「人情往來」');
 
   console.log('固定支出：建立 → 首頁提醒 → 已繳 → 提醒消失 → 兩台同步');
-  await A.click('[data-act=tab][data-v=me]'); await A.click('[data-act=tab][data-v=fixed]');
+  await A.click('[data-act=tab][data-v=me]'); await A.click('[data-act=tab][data-v=fixed]'); await A.waitForSelector('.srow');
   ok(await A.locator('.srow').count() >= 8, '建議範本列表顯示（' + await A.locator('.srow').count() + ' 筆）');
   ok(await A.locator('.srow', { hasText: '房屋稅' }).innerText().then((t) => t.includes('已查證')), '房屋稅：已查證期間');
   ok(await A.locator('.srow', { hasText: '房貸' }).first().innerText().then((t) => t.includes('請自行確認')), '房貸：請自行確認（未預設）');
@@ -116,7 +116,7 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak(u){ window.__spoken
   await A.waitForFunction(() => document.body.innerText.includes('待繳提醒') && document.body.innerText.includes('今天到期'), null, { timeout: 5000 });
   ok(true, '今天到期 → 顯示在待繳提醒');
   await B.waitForFunction(() => Object.values(window.__duck.S.docs || {}).some((d) => !d.x && /^r_/.test(d.id)), null, { timeout: 8000 }); ok(true, 'B 也收到這個固定支出');
-  await A.click('[data-act=tab][data-v=home]');
+  await A.click('[data-act=tab][data-v=home]'); await A.waitForSelector('.duecard');
   ok(await A.locator('.duecard').count() === 1, '首頁出現提醒卡');
   await A.locator('.duecard [data-act=paid]').first().click(); await A.waitForSelector('#psave'); await A.click('#psave');
   await B.waitForFunction(() => Object.values(window.__duck.S.entries).some((e) => e.n === '管理費' && e.a === 2500 && e.rt && e.dd && !e.x), null, { timeout: 8000 });
@@ -245,6 +245,39 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak(u){ window.__spoken
     ok((await p.locator('#sheet').innerText()).includes('Safari') && (await p.locator('#sheet').innerText()).includes('聽寫'), 'LINE 內建瀏覽器 → 說明要換 Safari／Chrome，並提示鍵盤 🎤 聽寫');
     await c.close();
   }
+
+  console.log('動態效果（沿用拍賣場的 press-flash／長按填滿／換頁／對方寫入閃爍／復原條）');
+  await A.click('[data-act=tab][data-v=home]'); await A.waitForSelector('.qa');
+  await sleep(2600);
+  const tilePos = await A.locator('.qa').first().boundingBox();
+  await A.mouse.move(tilePos.x + 20, tilePos.y + 20); await A.mouse.down();
+  await A.waitForTimeout(120);
+  ok(await A.locator('.press-flash').count() >= 1, '按下去出現金色光暈（press-flash）');
+  ok(await A.locator('.qa.holding').count() === 1, '按住時按鈕開始由左到右填滿（hold-btn holding）');
+  await A.mouse.up(); await A.waitForTimeout(500);
+  ok(await A.locator('.press-flash').count() === 0, '放開後光暈淡出並移除');
+  ok(await A.locator('.qa.holding').count() === 0, '提早放開 → 填滿取消、不會開啟調整');
+  await A.evaluate(() => { document.__vt = 0; const o = document.startViewTransition && document.startViewTransition.bind(document); if (o) document.startViewTransition = (f) => { document.__vt++; return o(f); }; });
+  await A.click('[data-act=tab][data-v=records]'); await A.waitForSelector('.search');
+  ok(await A.evaluate(() => !document.startViewTransition || document.__vt === 1), '換頁走 View Transition（淡入＋微滑）');
+  await A.click('[data-act=tab][data-v=home]'); await A.waitForSelector('.qa');
+  const nFlash = await B.evaluate(() => 0);
+  await typeIt(A, '鴨鴨測試 77');
+  await B.waitForFunction(() => document.querySelector('.lrow.remote-flash'), null, { timeout: 8000 }).catch(() => {});
+  await B.click('[data-act=tab][data-v=records]');
+  await typeIt(A, '閃爍測試 88');
+  try { await B.waitForSelector('.lrow.remote-flash', { timeout: 8000 }); ok(true, 'A 記一筆 → B 的列表那一列閃一下（remote-flash）'); } catch (e) { ok(false, 'B 沒看到 remote-flash'); }
+  await A.click('[data-act=tab][data-v=records]'); await A.waitForSelector('.lrow');
+  await A.locator('.lrow', { hasText: '鴨鴨測試' }).first().click(); await A.waitForSelector('#edel'); await A.click('#edel'); await sleep(300);
+  await A.locator('.lrow', { hasText: '閃爍測試' }).first().click(); await A.waitForSelector('#edel'); await A.click('#edel');
+  ok(await A.evaluate(() => { const t = document.querySelector('.toast.has-action'); return !!t && getComputedStyle(t).backgroundColor === 'rgb(255, 212, 59)' && t.querySelector('button').innerText === '復原'; }), '「復原」提示是又大又亮的黃色條（拍賣場樣式、小鴨黃）');
+  await A.click('[data-act=tab][data-v=home]'); await A.waitForSelector('.qa');
+  // 減少動態效果：不放光暈、換頁直接切
+  const Rc = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }); await Rc.addInitScript(FAKE);
+  await Rc.addInitScript((ls) => { localStorage.setItem('duck.ledger.v1', ls); }, JSON.stringify({ room: null, name: '', welcomed: true, since: 0, dirty: {}, set: {}, entries: {} }));
+  const R = await Rc.newPage(); await R.goto(BASE + '/'); await R.waitForSelector('.quick');
+  const rb = await R.locator('.qa').first().boundingBox(); await R.mouse.move(rb.x + 10, rb.y + 10); await R.mouse.down(); await R.waitForTimeout(100);
+  ok(await R.locator('.press-flash').count() === 0, '「減少動態效果」開啟 → 不放按下光暈'); await R.mouse.up(); await Rc.close();
 
   if (!REMOTE) {
   console.log('伺服器資料遺失（模擬免費方案重啟）→ 自動補回');

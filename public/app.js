@@ -35,6 +35,7 @@
     repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/>',
   };
   // 圖示：原本 5 類用設計圖裁出的圖，新類別用同風格的淡色圓底＋線條圖示
+  const FX = window.DuckFX;
   const catIcon = (c, kind, w) => c.g
     ? `<span class="gi" style="width:${w}px;height:${w}px;background:${c.color}2B"><svg viewBox="0 0 24 24" width="${Math.round(w * 0.54)}" height="${Math.round(w * 0.54)}" fill="none" stroke="${c.color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${GLYPH[c.g]}</svg></span>`
     : img(c[kind], w, c.name);
@@ -52,7 +53,7 @@
   let S;
   try { S = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { S = null; }
   S = Object.assign({ room: null, name: '', entries: {}, docs: {}, since: 0, dirty: {}, set: {}, welcomed: false }, S || {});
-  S.set = Object.assign({ readback: true, auto: 3, cont: false, cmd: true, listen: true }, S.set || {});
+  S.set = Object.assign({ readback: true, auto: 3, cont: false, cmd: true, listen: true, vibrate: true }, S.set || {});
   let saveT = 0;
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }, 60); };
   const saveNow = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
@@ -106,7 +107,7 @@
   const rowHTML = (e, last, showBy) => {
     const c = CATS[catIdx(e.c)];
     const by = showBy && e.by ? ' · ' + esc(e.by) : '';
-    return `<button class="lrow" data-act="edit" data-id="${e.id}"><span class="abs ic">${catIcon(c, 'rec', 36)}</span><span class="abs t1">${esc(e.n || e.c)}</span><span class="abs t2">${e.d.slice(5).replace('-', '/')} ${e.t}${by}</span><span class="abs am">- ${money(e.a)}</span>${last ? '' : '<span class="abs dv"></span>'}</button>`;
+    return `<button class="lrow${FX.hasFlash(e.id) ? ' remote-flash' : ''}" data-act="edit" data-id="${e.id}"><span class="abs ic">${catIcon(c, 'rec', 36)}</span><span class="abs t1">${esc(e.n || e.c)}</span><span class="abs t2">${e.d.slice(5).replace('-', '/')} ${e.t}${by}</span><span class="abs am">- ${money(e.a)}</span>${last ? '' : '<span class="abs dv"></span>'}</button>`;
   };
   const multiUser = () => !!(ui.devices && ui.devices.length > 1) || new Set(live().map((e) => e.by).filter(Boolean)).size > 1;
 
@@ -199,7 +200,7 @@ ${groups.length ? groups.map((g) => { const dt = new Date(g.d + 'T00:00:00'); re
     const r = S.room;
     const st = { ok: '已同步', syncing: '同步中…', wake: '伺服器喚醒中，請稍候…', off: r ? '離線（稍後自動同步）' : '尚未加入房間', bad: ui.syncMsg || '同步失敗' }[ui.sync] || '';
     const dirty = Object.keys(S.dirty).length;
-    return `<div class="ph"><h1>我的</h1><div class="status"><span class="dot ${ui.sync === 'ok' ? 'ok' : ui.sync === 'bad' ? 'bad' : 'warn'}"></span>${st}${dirty ? `（${dirty} 筆待上傳）` : ''}</div></div><div class="page">
+    return `<div class="ph"><h1>我的</h1><div class="status"><span class="dot ${ui.sync === 'ok' ? 'ok' : ui.sync === 'bad' ? 'bad' : 'warn'}${ui.sync === 'syncing' || ui.sync === 'wake' ? ' pulse' : ''}"></span>${st}${dirty ? `（${dirty} 筆待上傳）` : ''}</div></div><div class="page">
 <div class="card pad"><h3>我的稱呼</h3><div class="row"><input class="inp" id="myname" maxlength="10" placeholder="例如：老公、老婆" value="${esc(S.name)}"><button class="btn" data-act="savename">儲存</button></div><div class="hint">記錄會標上是誰記的。</div></div>
 <div class="card pad" style="margin-top:10px"><h3>家庭房間（兩支手機共用同一本帳）</h3>
 ${r ? `<div class="hint" style="margin:0 0 6px">房間代碼（也可以手動輸入加入）</div><div class="codebox">${fmtCode(r.code)}</div>
@@ -213,6 +214,7 @@ ${r ? `<div class="row wrap" style="margin-top:12px"><button class="btn alt" dat
 <div class="card pad" style="margin-top:10px"><h3>固定支出與提醒</h3><div class="hint" style="margin:0 0 8px">房貸、水電、稅費、保險…設定一次，到期前在首頁提醒，一鍵「已繳」記帳。${dueItems().length ? `<b style="color:#C0301F">目前 ${dueItems().length} 項待繳</b>` : ''}</div><div class="row wrap"><button class="btn" data-act="tab" data-v="fixed">固定支出</button><button class="btn alt" data-act="cats">分類說明與學習記憶</button></div></div>
 <div class="card pad" style="margin-top:10px"><h3>語音記帳設定</h3>
 <div class="set"><span>開啟即聽（從桌面圖示打開就直接開始說）</span><button class="sw ${S.set.listen ? 'on' : ''}" data-act="tog" data-k="listen" aria-label="開啟即聽"></button></div>
+<div class="set"><span>震動回饋（點常用品項、存檔時）</span><button class="sw ${S.set.vibrate ? 'on' : ''}" data-act="tog" data-k="vibrate" aria-label="震動回饋"></button></div>
 <div class="set"><span>念出內容（讀回確認）</span><button class="sw ${S.set.readback ? 'on' : ''}" data-act="tog" data-k="readback" aria-label="讀回"></button></div>
 <div class="set"><span>自動儲存</span><select data-act="auto"><option value="0" ${S.set.auto === 0 ? 'selected' : ''}>不自動，要按儲存</option><option value="3" ${S.set.auto === 3 ? 'selected' : ''}>3 秒</option><option value="5" ${S.set.auto === 5 ? 'selected' : ''}>5 秒</option></select></div>
 <div class="set"><span>連續聆聽（存完繼續聽）</span><button class="sw ${S.set.cont ? 'on' : ''}" data-act="tog" data-k="cont" aria-label="連續"></button></div>
@@ -313,6 +315,7 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
 <nav class="tabs">${TABS.map(([k, t, ic]) => `<button class="tab ${ui.view === k || (k === 'me' && ui.view === 'fixed') ? 'on' : ''}" data-act="tab" data-v="${k}" aria-label="${t}"><span class="in"><span class="ti" style="-webkit-mask-image:url(/img/${ic}.png);mask-image:url(/img/${ic}.png)"></span><small>${t}</small></span></button>`).join('')}</nav>`;
     if (ui.view === 'me' && S.room) drawQR($('#qrc'), inviteLink());
   }
+  FX.onFlashExpire = () => rerender();
   let rT = 0; const rerender = () => { clearTimeout(rT); rT = setTimeout(() => { if (document.activeElement && document.activeElement.id === 'q') return; if (ui.view === 'me' && document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName)) return; const y = window.scrollY; render(); window.scrollTo(0, y); }, 30); };
 
   /* ---------- QR ---------- */
@@ -329,7 +332,7 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
   let toastT = 0;
   function toast(msg, actLabel, act, ms) {
     const box = $('#toastbox'); clearTimeout(toastT);
-    box.innerHTML = `<div class="toast"><span>${esc(msg)}</span>${actLabel ? `<button id="tact">${esc(actLabel)}</button>` : ''}</div>`;
+    box.innerHTML = `<div class="toast${actLabel ? ' has-action' : ''}"><span>${esc(msg)}</span>${actLabel ? `<button id="tact">${esc(actLabel)}</button>` : ''}</div>`;
     if (actLabel) $('#tact').onclick = () => { box.innerHTML = ''; act(); };
     toastT = setTimeout(() => { box.innerHTML = ''; }, ms || 6000);
   }
@@ -357,7 +360,8 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
   /* ---------- 常用品項一鍵記 ---------- */
   const STARTERS = ['午餐', '咖啡', '捷運', '超市'];
   const qkey = (n) => String(n || '').trim().toLowerCase();
-  const haptic = () => { try { if (navigator.vibrate) navigator.vibrate(28); } catch (e) {} };
+  FX.setVibrate(() => !!S.set.vibrate);
+  const haptic = () => FX.buzz(24);
   function qdocs() { const m = {}; Object.values(S.docs).filter((d) => d.id[0] === 'q' && !d.x).forEach((d) => { try { const o = JSON.parse(d.j); if (o && o.k) m[o.k] = o; } catch (e) {} }); return m; }
   function quickItems() {
     const st = {};
@@ -375,7 +379,10 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
     const rank = (a, b) => b.cnt - a.cnt || (a.at < b.at ? 1 : -1);
     const solid = all.filter((x) => x.cnt >= 2 || x.pin), few = solid.filter((x) => !x.hide).length < 4;
     const pool = all.filter((x) => !x.hide && (x.cnt >= 2 || x.pin || few));
-    const vis = pool.filter((x) => x.pin).sort(rank).concat(pool.filter((x) => !x.pin).sort(rank)).slice(0, 8);
+    let vis = pool.filter((x) => x.pin).sort(rank).concat(pool.filter((x) => !x.pin).sort(rank)).slice(0, 8);
+    // 這一次停在首頁期間順序固定（點了不會整排跳動）；離開再回首頁、置頂／隱藏後才重排
+    if (ui.qOrder) { const ix = (x) => { const i = ui.qOrder.indexOf(x.k); return i < 0 ? 99 : i; }; if (vis.every((x) => ui.qOrder.includes(x.k)) || vis.length >= 1) { const keep = vis.slice().sort((a, b) => ix(a) - ix(b)); vis = keep; } }
+    else ui.qOrder = vis.map((x) => x.k);
     return { vis, hidden: all.filter((x) => x.hide).sort(rank), all };
   }
   function quickHTML() {
@@ -383,7 +390,7 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
     const tile = (it, starter) => {
       const c = CATS[catIdx(starter ? P.categorize(it.n, learned()) : it.c)];
       const on = ui.flashK === it.k;
-      return `<div class="qa ${on ? 'done' : ''} ${it.pin ? 'pin' : ''}" role="button" tabindex="0" data-act="${starter ? 'qa-start' : 'qa'}" data-k="${esc(it.k)}" data-n="${esc(it.n)}">${starter ? '' : `<i class="qe" data-act="qa-edit" data-k="${esc(it.k)}" aria-label="調整">⋯</i>`}<span class="qi">${on ? '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#2E8B57" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : catIcon(c, 'rec', 34)}</span><b>${esc(it.n)}</b><small>${starter ? '輸入金額' : money(it.a)}</small></div>`;
+      return `<div class="qa hold-btn ${on ? 'done' : ''} ${it.pin ? 'pin' : ''}" role="button" tabindex="0" data-act="${starter ? 'qa-start' : 'qa'}" data-k="${esc(it.k)}" data-n="${esc(it.n)}">${starter ? '' : `<i class="qe" data-act="qa-edit" data-k="${esc(it.k)}" aria-label="調整">⋯</i>`}<span class="qi">${on ? '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#2E8B57" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : catIcon(c, 'rec', 34)}</span><b>${esc(it.n)}</b><small>${starter ? '輸入金額' : money(it.a)}</small></div>`;
     };
     if (!vis.length) return `<div class="card quick"><div class="qh2"><b>⚡ 常用品項</b>${hidden.length ? '<button class="more" data-act="qa-manage">已隱藏 ' + hidden.length + '</button>' : ''}</div><div class="qgrid">${STARTERS.map((n) => tile({ n, k: qkey(n) }, true)).join('')}</div><div class="hint" style="margin:6px 2px 2px">記幾筆之後，這裡會自動變成你最常記的品項，一點就記。</div></div>`;
     return `<div class="card quick"><div class="qh2"><b>⚡ 常用品項</b><span class="hint" style="margin:0">點一下就記・長按可調整</span>${hidden.length ? '<button class="more" data-act="qa-manage">已隱藏 ' + hidden.length + '</button>' : ''}</div><div class="qgrid">${vis.map((it) => tile(it, false)).join('')}</div></div>`;
@@ -399,6 +406,7 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
     toast(`已記：${it.n} ${money(it.a)}`, '復原', () => delEntries(ids), 3000);
   }
   function qPut(it, patch) {
+    ui.qOrder = null;
     const id = 'q_' + hash36(it.k); const old = qdocs()[it.k] || { k: it.k, n: it.n };
     putDoc(id, Object.assign({}, old, { n: it.n }, patch));
   }
@@ -413,9 +421,9 @@ ${it.starter ? '' : '<label class="hint ck"><input type="checkbox" id="qdef"> �
 ${it.starter ? '' : `<div class="row" style="margin-top:8px"><button class="btn alt" id="qpin">${it.pin ? '取消置頂' : '📌 置頂'}</button><div class="sp"></div><button class="btn alt" id="qhide">從首頁隱藏</button></div>`}`);
     const show = () => { $('#qd').textContent = amt ? money(Number(amt)) : '$ 0'; };
     show();
-    $('#kp').onclick = (ev) => { const b = ev.target.closest('[data-kp]'); if (!b) return; const k = b.dataset.kp; if (k === '⌫') amt = amt.slice(0, -1); else if (amt.length < 8 && !(amt === '' && (k === '0' || k === '00'))) amt += k; show(); haptic(); };
+    $('#kp').onclick = (ev) => { const b = ev.target.closest('[data-kp]'); if (!b) return; const k = b.dataset.kp; if (k === '⌫') amt = amt.slice(0, -1); else if (amt.length < 8 && !(amt === '' && (k === '0' || k === '00'))) amt += k; show(); FX.buzz(12); };
     $('#qgo').onclick = () => {
-      const a = Number(amt); if (!(a > 0)) { $('#qd').parentNode.classList.add('shake'); setTimeout(() => $('#qd') && $('#qd').parentNode.classList.remove('shake'), 400); return; }
+      const a = Number(amt); if (!(a > 0)) { const bx = $('#qd').parentNode; bx.classList.remove('dup-flash'); void bx.offsetWidth; bx.classList.add('dup-flash'); FX.buzz([40, 50, 40, 50, 40]); FX.holdBuzz(500); return; }
       const ids = addEntries([{ note: it.n, amount: a, category: it.starter ? P.categorize(it.n, learned()) : it.c }]);
       if (!it.starter && $('#qdef') && $('#qdef').checked) qPut(it, { a });
       closeSheet(); haptic(); toast(`已記：${it.n} ${money(a)}`, '復原', () => delEntries(ids), 3000);
@@ -429,15 +437,8 @@ ${it.starter ? '' : `<div class="row" style="margin-top:8px"><button class="btn 
     const { hidden } = quickItems();
     openSheet(`<h2>已隱藏的常用品項<button class="x" data-act="close">✕</button></h2>${hidden.length ? hidden.map((it) => `<div class="dev"><div>${esc(it.n)}　<small style="color:#66728A">${money(it.a)}・記過 ${it.cnt} 次</small></div><button class="btn alt" style="height:28px;font-size:12px" data-act="qa-show" data-k="${esc(it.k)}">顯示</button></div>`).join('') : '<div class="hint">沒有隱藏的品項。</div>'}`);
   }
-  // 長按調整
-  let lpT = 0, lpAt = 0, lpX = 0, lpY = 0;
-  document.addEventListener('pointerdown', (ev) => {
-    const t = ev.target.closest && ev.target.closest('.qa[data-act=qa]'); if (!t || ev.target.closest('.qe')) return;
-    lpX = ev.clientX; lpY = ev.clientY; clearTimeout(lpT);
-    lpT = setTimeout(() => { lpAt = Date.now(); haptic(); const it = qFind(t.dataset.k); if (it) qaSheet(it); }, 520);
-  });
-  ['pointerup', 'pointercancel', 'scroll'].forEach((n) => document.addEventListener(n, () => clearTimeout(lpT), true));
-  document.addEventListener('pointermove', (ev) => { if (Math.abs(ev.clientX - lpX) + Math.abs(ev.clientY - lpY) > 10) clearTimeout(lpT); });
+  // 長按調整：沿用拍賣場的長按填滿（armHoldFill）＋計時
+  FX.bindHold('.qa[data-act=qa]', 500, (btn) => { FX.buzz(20); const it = qFind(btn.dataset.k); if (it) qaSheet(it); });
   document.addEventListener('contextmenu', (ev) => { if (ev.target.closest && ev.target.closest('.qa')) ev.preventDefault(); });
 
   /* ---------- 輸入記帳（打字） ---------- */
@@ -682,6 +683,7 @@ ${V.pending.map(rowH).join('')}
         const cur = S.entries[c.id];
         if (cur && S.dirty[c.id] && cur.u > c.u) return; // 本機較新，等上傳
         if (cur && cur.u > c.u) return;
+        if (S.since > 0 && !c.x && c.by !== S.name && !(cur && cur.u >= c.u)) FX.flashRemote(c.id); // 對方寫進來的 → 閃一下
         const e = { id: c.id, d: c.d, t: c.t, c: c.c, n: c.n, a: c.a, by: c.by, u: c.u }; if (c.rt) { e.rt = c.rt; e.dd = c.dd; } if (c.x) e.x = 1;
         S.entries[c.id] = e; if (!(S.dirty[c.id] && cur && cur.u === c.u)) delete S.dirty[c.id];
       });
@@ -793,13 +795,13 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
     const el = ev.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT') return;
     const a = el.dataset.act;
     switch (a) {
-      case 'tab': ui.view = el.dataset.v; ui.q = ''; render(); window.scrollTo(0, 0); if (ui.view === 'me') loadDevices(); break;
+      case 'tab': ui.view = el.dataset.v; ui.q = ''; ui.qOrder = null; FX.pageTransition(() => { render(); window.scrollTo(0, 0); }); if (ui.view === 'me') loadDevices(); break;
       case 'edit': editSheet(el.dataset.id); break;
       case 'close': closeSheet(); break;
       case 'type': if (V.active) { voiceCleanup(); } typeSheet(''); break;
       case 'voice': voiceOpen(); break;
       case 'vmic': if (!V.rec) { V.msg = ''; V.userStarted = true; V.state = 'listen'; V.started = Date.now(); renderVoice(); startListen('main'); } else { try { V.rec.stop(); } catch (e) {} } break;
-      case 'qa': if (Date.now() - lpAt < 700) break; quickTap(el.dataset.k); break;
+      case 'qa': if (FX.holdFired()) break; quickTap(el.dataset.k); break;
       case 'qa-edit': { const it = qFind(el.dataset.k); if (it) qaSheet(it); break; }
       case 'qa-start': qaSheet({ n: el.dataset.n, k: el.dataset.k, a: 0, starter: true }); break;
       case 'qa-manage': qaManage(); break;

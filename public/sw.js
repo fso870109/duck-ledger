@@ -1,6 +1,6 @@
 /* 離線外殼快取：頁面與圖片先用快取，資料同步一律走網路 */
-const V = 'duck-ledger-v3';
-const SHELL = ['/', '/style.css?v=3', '/parser.js?v=3', '/recur.js?v=3', '/app.js?v=3', '/qrcode.js', '/icons/icon-192.png'];
+const V = 'duck-ledger-v4';
+const SHELL = ['/', '/style.css?v=4', '/parser.js?v=4', '/recur.js?v=4', '/fx.js?v=4', '/app.js?v=4', '/qrcode.js', '/icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

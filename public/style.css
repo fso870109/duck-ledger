@@ -157,8 +157,6 @@ select.inp{appearance:auto;-webkit-appearance:menulist}
 .qamt{background:#F7F9FD;border-radius:16px;padding:8px 14px;text-align:right;margin-bottom:8px}
 .qamt small{display:block;text-align:left;color:#66728A;font-size:12px}
 .qamt b{font-size:30px;font-weight:800}
-.qamt.shake{animation:shk .35s}
-@keyframes shk{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
 .kp{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:8px}
 .kp button{height:46px;border-radius:14px;border:0;background:#EEF2F8;font-size:20px;font-weight:800;color:var(--navy)}
 .kp button:active{background:#FFE08A}
@@ -169,3 +167,42 @@ select.inp{appearance:auto;-webkit-appearance:menulist}
 .warnbox b{display:block;margin-bottom:2px;color:#B25E00}
 .rm{width:34px;height:34px;flex:none;border-radius:50%;border:0;background:#F2F4F8;color:#8A94A8;font-weight:800;font-size:14px}
 .btn.big{width:100%}
+
+/* ===== 動態效果（沿用拍賣場交貨助手 styles.css 的寫法，改成小鴨黃） ===== */
+/* 按下光暈（原 .press-flash：白金光暈、250ms 淡出；亮色底不用 screen 混合） */
+#press-flash-layer{position:fixed;inset:0;pointer-events:none;z-index:10000}
+.press-flash{position:fixed;pointer-events:none;box-sizing:border-box;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.5) 0%,rgba(255,214,70,.32) 58%,rgba(255,200,40,.14) 100%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.5),0 0 14px rgba(245,184,46,.45);opacity:1;transition:opacity 250ms ease-out;will-change:opacity}
+.press-flash.is-out{opacity:0}
+/* 換頁：標題與內容淡入＋微滑，底部分頁列與按鈕不動（原 page-vt-out / page-vt-in / page-enter） */
+.hero,.ph{view-transition-name:app-head}
+.body,.page{view-transition-name:app-main}
+.tabs{view-transition-name:app-nav}
+.fabs{view-transition-name:app-fabs}
+::view-transition{pointer-events:none}
+::view-transition-old(root),::view-transition-new(root),::view-transition-old(app-nav),::view-transition-new(app-nav),::view-transition-old(app-fabs),::view-transition-new(app-fabs){animation:none}
+@keyframes page-vt-out{to{opacity:0;transform:translateY(-6px) scale(.985)}}
+@keyframes page-vt-in{from{opacity:0;transform:translateY(8px) scale(.985)}}
+::view-transition-old(app-head),::view-transition-old(app-main){animation:220ms ease-out both page-vt-out}
+::view-transition-new(app-head),::view-transition-new(app-main){animation:220ms ease-out both page-vt-in}
+@keyframes page-enter{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+.page-enter{animation:220ms ease-out both page-enter}
+/* 長按時由左到右填滿（原 .hold-btn） */
+.hold-btn{position:relative;overflow:hidden}
+.hold-btn::after{content:"";position:absolute;inset:0;background:rgba(255,200,40,.42);transform:scaleX(0);transform-origin:left center;pointer-events:none;border-radius:inherit}
+.hold-btn.holding::after{transform:scaleX(1);transition:transform var(--hold-ms,500ms) linear}
+.hold-btn.hold-static.holding::after{transition:none;transform:scaleX(1)}
+/* 輸入錯誤左右抖一下（原 .dup-flash / dupshake） */
+.dup-flash{animation:dupshake .35s ease}
+@keyframes dupshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+/* 對方手機寫進來的記錄閃一下（原 .lot-cell.remote-flash，藍→小鴨黃） */
+.lrow.remote-flash{animation:remote-flash 2.2s ease;box-shadow:inset 0 0 0 2px #F5B82E}
+@keyframes remote-flash{0%{box-shadow:inset 0 0 0 2px #F5B82E;background:#FFF3C4}100%{box-shadow:inset 0 0 0 2px transparent}}
+/* 同步中的點閃爍（原 sync-pulse） */
+.dot.pulse{animation:sync-pulse 1s ease-in-out infinite}
+@keyframes sync-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.75)}}
+/* 「復原」提示：沿用拍賣場那個又大又亮的黃色條（.toast.has-action），改成放在上方、小鴨黃底＋深藍字 */
+.toast.has-action{top:calc(env(safe-area-inset-top) + 10px);bottom:auto;left:10px;right:10px;transform:none;max-width:none;width:auto;min-height:56px;padding:8px 8px 8px 16px;border-radius:18px;background:#FFD43B;color:#18243C;font-size:17px;font-weight:900;line-height:1.25;box-shadow:0 8px 24px rgba(24,36,60,.35);border:2px solid #18243C;z-index:10050;pointer-events:none;white-space:normal;justify-content:space-between}
+.toast.has-action span{white-space:normal;font-size:17px;font-weight:900;color:#18243C}
+.toast.has-action button{pointer-events:auto;height:44px;min-width:84px;padding:0 16px;border-radius:12px;background:#18243C;color:#FFD43B;font-size:18px;font-weight:900;letter-spacing:.04em}
+.toast.has-action button:active{filter:brightness(1.25)}
+@media (prefers-reduced-motion:reduce){.hero,.ph,.body,.page,.tabs,.fabs{view-transition-name:none}.page-enter,.dup-flash,.lrow.remote-flash,.dot.pulse{animation:none!important}.press-flash,.press-flash.is-out{transition:none!important;opacity:0!important}.hold-btn.holding::after{transition:none;transform:scaleX(1)}}
