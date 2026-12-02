@@ -5,6 +5,8 @@
 //   ledgerctl.mjs init  [--url https://duck-ledger.onrender.com]   建立新房間，存設定檔（只需一次）
 //   ledgerctl.mjs join  <房間代碼> [--url ...]                     加入既有房間
 //   ledgerctl.mjs add   "房屋稅 六千五" [--date YYYY-MM-DD]       記一筆或多筆（15 類自動分類，可說「昨天」「11/25」）
+//        一次多筆：add "午餐 120 咖啡 60 捷運 40"，或「午餐一百二 咖啡六十 還有 捷運四十」，或多個參數 add "午餐 120" "咖啡 60"
+//        不確定時（有品項沒金額、重複、合計對不上…）預設不寫入、列出解析結果並結束(代碼 4)；確認無誤後加 --yes 才寫入；--dry 只預覽
 //   ledgerctl.mjs due                                                列出待繳的固定支出（含逾期）
 //   ledgerctl.mjs fixed                                              列出所有固定支出範本
 //   ledgerctl.mjs paid  <範本名稱|id> [金額] [--date YYYY-MM-DD]     記錄「已繳」（記在到期日，並標記為該期已繳）
@@ -55,12 +57,12 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 async function sync(cfg, changes = []) {
   const cache = rd(CACHE, { since: 0, entries: {}, docs: {} }); cache.docs = cache.docs || {};
   if (cache.rid !== cfg.rid) { cache.since = 0; cache.entries = {}; cache.docs = {}; cache.rid = cfg.rid; }
-  const isDoc = (id) => /^[rk]_/.test(id); const store = (c) => (isDoc(c.id) ? cache.docs : cache.entries);
+  const isDoc = (id) => /^[rkq]_/.test(id); const store = (c) => (isDoc(c.id) ? cache.docs : cache.entries);
   const send = changes.map((c) => ({ ...c }));
-  let res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: cache.since, changes: send, deviceName: BOT, v: 2 }, cfg.token);
+  let res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: cache.since, changes: send, deviceName: BOT, v: 3 }, cfg.token);
   if (res.status === 401) throw new Error('房間權杖無效（可能被移除或伺服器金鑰變更），請重新 join');
   if (res.body.reset) { // 伺服器資料遺失：把快取的資料補傳
-    res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: 0, changes: Object.values(cache.entries).concat(Object.values(cache.docs), send), deviceName: BOT, v: 2 }, cfg.token);
+    res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: 0, changes: Object.values(cache.entries).concat(Object.values(cache.docs), send), deviceName: BOT, v: 3 }, cfg.token);
     cache.entries = {}; cache.docs = {};
   }
   for (const c of res.body.changes || []) { const st = store(c); const cur = st[c.id]; if (!cur || cur.u <= c.u) st[c.id] = c; }
@@ -88,10 +90,18 @@ try {
     wr(CFG, { url, code: r.body.code, rid: r.body.rid, did: r.body.did, token: r.body.token, created: new Date().toISOString() });
     console.log('房間已設定，設定檔：' + CFG + '（權限 600，內含代碼與權杖，請勿貼出）');
   } else if (cmd === 'add') {
-    const cfg = needCfg(); const forced = flag('date'); const text = args.join(' ').trim();
+    const cfg = needCfg(); const forced = flag('date'); const yes = args.includes('--yes'); const dry = args.includes('--dry');
+    const text = args.filter((a) => a !== '--yes' && a !== '--dry').join(' ').trim();
     const { cache: c0 } = await sync(cfg); // 先拉最新的「分類記憶」
     const r = P.parse(text, { today: today(), learned: learnedOf(c0) });
-    if (r.error) { console.error('解析失敗：' + r.error + '（格式：品項 金額，例如「午餐 120」）'); process.exit(3); }
+    if (r.error) { console.error('解析失敗：' + r.error + '（格式：品項 金額，例如「午餐 120」；一次多筆：「午餐 120 咖啡 60」）'); process.exit(3); }
+    if (dry || (r.uncertain && !yes)) {
+      console.log((dry ? '【預覽，沒有寫入】' : '【有不確定的地方，沒有寫入】') + '解析成 ' + r.items.length + ' 筆：');
+      r.items.forEach((it, i) => console.log(`  ${i + 1}. ${it.category}｜${it.note}｜- ${money(it.amount)}${it.date ? '｜' + it.date : ''}${it.warn ? '｜⚠ ' + it.warn.join(',') : ''}`));
+      (r.warn || []).forEach((w) => console.log('  ⚠ ' + w.text));
+      if (r.uncertain && !dry) console.log('確認無誤後，在同一句後面加 --yes 才會寫入（有缺金額的品項不會被寫入）。');
+      process.exit(dry ? 0 : 4);
+    }
     const t = nowTW(); const hm = pad(t.getUTCHours()) + ':' + pad(t.getUTCMinutes());
     const base = Date.now();
     const changes = r.items.map((it, i) => ({ id: uid() + i, d: forced || it.date || t.toISOString().slice(0, 10), t: hm, c: it.category, n: it.note, a: it.amount, by: BOT, u: base + i }));

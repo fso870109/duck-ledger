@@ -116,12 +116,12 @@ function readBody(req, max = 1.5e6) {
   });
 }
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
-const isDoc = (id) => /^[rk]_[A-Za-z0-9_-]{4,38}$/.test(id);
+const isDoc = (id) => /^[rkq]_[A-Za-z0-9_-]{4,38}$/.test(id);
 function cleanEntry(c) {
   if (!c || typeof c !== 'object') return null;
   const id = str(c.id, 40);
   const u = Number(c.u); if (!Number.isFinite(u) || u <= 0) return null;
-  if (isDoc(id)) { // 固定支出範本（r_）與「改過分類的詞」（k_）：以 JSON 字串存放，同樣最後寫入者勝
+  if (isDoc(id)) { // 固定支出範本（r_）、「改過分類的詞」（k_）、常用品項設定（q_）：以 JSON 字串存放，同樣最後寫入者勝
     const d = { id, u: Math.floor(u) };
     if (c.x) { d.x = 1; d.j = ''; return d; }
     const j = typeof c.j === 'string' ? c.j : ''; if (!j || j.length > 900) return null;
@@ -213,7 +213,7 @@ async function main() {
         }
         const rev = (await store.meta(a.r)).rev;
         let list = reset ? await store.since(a.r, 0) : rev > since ? await store.since(a.r, since) : [];
-        if (!(Number(body.v) >= 2)) list = list.filter((e) => !isDoc(e.id)); // 舊版 App 看不懂範本／規則
+        { const cv = Number(body.v) || 1; list = list.filter((e) => !isDoc(e.id) || cv >= (e.id[0] === 'q' ? 3 : 2)); } // 舊版 App 看不懂範本／規則／常用品項設定（q_ 要 v3）
         return { rev, changes: list, reset, accepted: result.accepted };
       }).catch((e) => ({ error: e.message }));
       if (out.error) return send(res, 400, out);

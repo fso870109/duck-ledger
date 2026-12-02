@@ -98,6 +98,17 @@ test('擴充：新分類、舊分類、rt/dd、範本與分類記憶（r_ / k_�
   assert.strictEqual(r.body.accepted, 0);
 });
 
+test('常用品項設定（q_）：v3 才收得到，舊版（v1／v2）不會收到', async () => {
+  const A = (await call('/api/room/create', { deviceName: 'A' })).body;
+  const q = { id: 'q_abcd12', u: 7000, j: JSON.stringify({ k: '午餐', n: '午餐', pin: 1 }) };
+  let r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 3, changes: [q, { id: 'r_tmpl77', u: 7001, j: JSON.stringify({ n: 'x' }) }, E('ent777', 100, 7002, { c: '餐飲美食' })] }, A.token);
+  assert.strictEqual(r.body.accepted, 3);
+  const ids = async (v) => (await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v, changes: [] }, A.token)).body.changes.map((x) => x.id).sort();
+  assert.deepStrictEqual(await ids(3), ['ent777', 'q_abcd12', 'r_tmpl77']);
+  assert.deepStrictEqual(await ids(2), ['ent777', 'r_tmpl77']);
+  assert.deepStrictEqual(await ids(undefined), ['ent777']);
+});
+
 test('代碼猜測鎖定', async () => {
   let last; for (let i = 0; i < 17; i++) last = await call('/api/room/join', { code: 'ABCDEFGHJKMN' });
   assert.ok([400, 429].includes(last.status)); assert.strictEqual(last.status, 429);

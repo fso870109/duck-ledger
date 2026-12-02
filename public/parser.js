@@ -121,7 +121,7 @@
   /* ---------- 解析 ---------- */
   const CN_NUM_CLS = '零〇一二兩两三四五六七八九十百千萬万';
   const NOT_AMOUNT_AFTER = /^(杯|個|个|份|碗|次|瓶|張|张|件|條|条|包|盒|公斤|斤|公里|km|公分|%|％|人|位|天|日|號|号|月|點|分|秒|小時|歲|樓|層|桶|顆|隻|罐|台|臺)/;
-  const FILLER = /^(今天|昨天|前天|大前天|早上|早晨|中午|下午|晚上|剛剛|剛才|我|買了|買|花了|花|吃了|吃|付了|付|刷了|刷|記一下|幫我記|記帳|記|共|總共|一共|大概|大約|約|還有|跟|和|然後|再|的|是|為|在|去|\||\s)+/;
+  const FILLER = /^(今天|昨天|前天|大前天|早上|早晨|中午|下午|晚上|剛剛|剛才|我|買了|買|花了|花|吃了|吃|付了|付|刷了|刷|記一下|幫我記|記帳|記|共|總共|一共|大概|大約|約|還有|以及|另外|外加|跟|和|及|與|然後|再|\+|＋|、|&|的|是|為|在|去|\||\s)+/;
   const TAIL = /(元|塊|共|左右|的|了|\||\s)+$/;
 
   function parse(raw, opts) {
@@ -153,7 +153,7 @@
     // 找金額
     const re = new RegExp(
       '(\\d+(?:\\.\\d+)?)(?:\\s*(?:元|塊|块))?' +
-      '|([' + CN_NUM_CLS + ']+)(?:點([零〇一二三四五六七八九]+))?(?=\\s*(?:元|塊|块)|\\s*$|[\\s|、]|還有|跟|和|然後|再|加|\\+)',
+      '|([' + CN_NUM_CLS + ']+)(?:點([零〇一二三四五六七八九]+))?(?![' + CN_NUM_CLS + '])',
       'g'
     );
     const hits = [];
@@ -173,11 +173,15 @@
         if (v > 0) hits.push({ start, end, amount: v });
       } else {
         if (/(星期|週|周|禮拜|礼拜|第)$/.test(prev)) continue;
-        if (!/(元|塊|块)$/.test(m[0]) && NOT_AMOUNT_AFTER.test(after)) continue;
+        const unit = /(元|塊|块)$/.test(m[0]);
+        if (!unit && NOT_AMOUNT_AFTER.test(after)) continue;
+        // 中文數字後面直接接字（沒有空格的語音結果，如「午餐一百二咖啡六十」）：要像金額才算
+        const strictEnd = /^(\s|\||、|$|還有|跟|和|然後|再|加|\+|元|塊|块)/.test(after);
+        if (!strictEnd && !unit && !(m[2].length >= 2 && /[十百千萬万]/.test(m[2]))) continue;
         let v = cnToInt(m[2]);
         if (m[3]) v = parseFloat(String(v) + '.' + Array.from(m[3]).map((c) => CN_D[c]).join(''));
         // 單獨一個「一」「二」…當名詞的一部分（如「一般」）不算：需 ≥2 字或有單位
-        if (m[2].length === 1 && !/(元|塊|块)$/.test(m[0]) && !/\s*$/.test(after)) continue;
+        if (m[2].length === 1 && !unit && !strictEnd) continue;
         if (Number.isFinite(v) && v > 0) hits.push({ start, end, amount: v });
       }
     }
@@ -186,6 +190,7 @@
     let cursor = 0;
     let stickyDate = null;
     let trailing = t.slice(hits[hits.length - 1].end);
+    const warn = [];
     hits.forEach((h, idx) => {
       let seg = t.slice(cursor, h.start);
       cursor = h.end;
@@ -202,6 +207,19 @@
       const tr = trailing.replace(new RegExp(P + '\\d{4}-\\d{2}-\\d{2}' + Q, 'g'), ' ').replace(/(大前天|前天|昨天|今天)/g, ' ').replace(FILLER, '').replace(TAIL, '').trim();
       if (!clean0 && tr) result.items[0].seg = tr;
     }
+    // 「…共 110」：合計金額若等於前面各筆總和就當作合計（不重複記）；不相符就請使用者確認
+    if (result.items.length >= 2) {
+      const last = result.items[result.items.length - 1];
+      if (/^[\s|]*(共|總共|一共|合計|總計|總額|加起來|一起)/.test(last.seg)) {
+        const sum = result.items.slice(0, -1).reduce((a, x) => a + x.amount, 0);
+        if (Math.abs(sum - last.amount) < 0.005) { result.items.pop(); result.total = sum; } else warn.push({ type: 'total', text: '最後的「共 ' + last.amount + '」跟前面加起來 ' + sum + ' 不一樣' });
+      }
+    }
+    // 最後一個金額後面還有字（有品項沒有金額，如「午餐 120 咖啡」）
+    if (!(hits.length === 1 && !t.slice(0, hits[0].start).replace(new RegExp(P + '\\d{4}-\\d{2}-\\d{2}' + Q, 'g'), ' ').replace(FILLER, '').replace(TAIL, '').trim())) {
+      const tr2 = trailing.replace(new RegExp(P + '\\d{4}-\\d{2}-\\d{2}' + Q, 'g'), ' ').replace(/(大前天|前天|昨天|今天)/g, ' ').replace(FILLER, '').replace(TAIL, '').trim();
+      if (tr2 && /[A-Za-z0-9\u4e00-\u9fff]/.test(tr2)) warn.push({ type: 'noamount', note: tr2.replace(/\s+/g, ' ').slice(0, 20), text: '「' + tr2.replace(/\s+/g, ' ') + '」沒有金額' });
+    }
     result.items = result.items
       .map((it) => {
         let note = it.seg.replace(FILLER, '').replace(TAIL, '').trim();
@@ -214,7 +232,20 @@
         return { note, amount, category: categorize(note, opts.learned), date: it.date || null };
       })
       .filter((it) => it.amount > 0 && it.amount < 10000000);
-    if (!result.items.length) result.error = '沒聽到金額';
+    if (!result.items.length) { result.error = '沒聽到金額'; return result; }
+    // 不確定的地方：不要自動儲存，交給使用者確認
+    const multi = result.items.length >= 2;
+    result.items.forEach((it, i) => {
+      const w = [];
+      if (multi && it.note === '其他') w.push({ type: 'noname', text: '第 ' + (i + 1) + ' 筆 $' + it.amount + ' 沒有品項' });
+      const toks = it.note.split(/\s+/).filter((x) => x.length >= 2 && categorize(x) !== '其他支出');
+      if (it.note.indexOf(' ') > 0 && toks.length >= 2) w.push({ type: 'multiword', text: '「' + it.note + '」像是兩個品項，其中有沒有漏掉金額？' });
+      const pv = result.items[i - 1];
+      if (pv && pv.note === it.note && pv.amount === it.amount) w.push({ type: 'dup', text: '「' + it.note + ' ' + it.amount + '」連續出現兩次' });
+      if (it.amount >= 500000) w.push({ type: 'big', text: '「' + it.note + '」金額 ' + it.amount + ' 很大' });
+      if (w.length) { it.warn = w.map((x) => x.type); w.forEach((x) => warn.push(x)); }
+    });
+    result.warn = warn; result.uncertain = warn.length > 0;
     return result;
   }
 
@@ -262,5 +293,5 @@
   const CANCEL_RE = /^(取消|不要|錯了|不對|算了)$/;
   const UNDO_RE = /^(復原|還原|撤銷|刪掉|刪除|刪掉上一筆|刪除上一筆)$/;
 
-  return { CATS, RULES, EXACT, ALIAS, categorize, cnToInt, fixHeard, parse, pickAlt, scoreParse, srKey, srDedup, srJoin, addDays, taipeiToday, CONFIRM_RE, CANCEL_RE, UNDO_RE };
+  return { parseMulti: parse, CATS, RULES, EXACT, ALIAS, categorize, cnToInt, fixHeard, parse, pickAlt, scoreParse, srKey, srDedup, srJoin, addDays, taipeiToday, CONFIRM_RE, CANCEL_RE, UNDO_RE };
 });

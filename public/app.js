@@ -52,14 +52,14 @@
   let S;
   try { S = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { S = null; }
   S = Object.assign({ room: null, name: '', entries: {}, docs: {}, since: 0, dirty: {}, set: {}, welcomed: false }, S || {});
-  S.set = Object.assign({ readback: true, auto: 3, cont: false, cmd: true }, S.set || {});
+  S.set = Object.assign({ readback: true, auto: 3, cont: false, cmd: true, listen: true }, S.set || {});
   let saveT = 0;
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }, 60); };
   const saveNow = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
   const ui = { view: 'home', month: todayStr().slice(0, 7), q: '', sync: 'off', syncMsg: '', devices: null };
   window.__duck = { S, ui }; // 測試用
 
-  const isDocId = (id) => /^[rk]_/.test(id);
+  const isDocId = (id) => /^[rkq]_/.test(id);
   const templates = () => Object.values(S.docs).filter((d) => d.id[0] === 'r' && !d.x).map((d) => { try { return Object.assign(JSON.parse(d.j), { id: d.id }); } catch (e) { return null; } }).filter(Boolean);
   const learned = () => Object.values(S.docs).filter((d) => d.id[0] === 'k' && !d.x).map((d) => { try { return Object.assign(JSON.parse(d.j), { id: d.id }); } catch (e) { return null; } }).filter((x) => x && x.w && x.c);
   const popts = () => ({ today: todayStr(), learned: learned() });
@@ -130,6 +130,7 @@ ${v.change === null ? `<text x="72" y="360" font-size="28" font-weight="500" fil
 <button class="abs" data-act="tab" data-v="me" aria-label="設定" style="left:87%;top:10%;width:10%;height:20%;border:0;background:none"></button></div>
 <div class="body">
 ${dueCardHTML()}
+${quickHTML()}
 <div class="card rank">
 <span class="abs" style="left:10px;top:9px">${img('trophy', 30, '獎盃')}</span><span class="abs ttl">支出排行榜</span>
 <div class="abs sel">${mLabel(ui.month)}<i>▼</i><select data-act="month" aria-label="選擇月份">${optionsM}</select></div>
@@ -211,6 +212,7 @@ ${r ? `<div class="row wrap" style="margin-top:12px"><button class="btn alt" dat
 </div>
 <div class="card pad" style="margin-top:10px"><h3>固定支出與提醒</h3><div class="hint" style="margin:0 0 8px">房貸、水電、稅費、保險…設定一次，到期前在首頁提醒，一鍵「已繳」記帳。${dueItems().length ? `<b style="color:#C0301F">目前 ${dueItems().length} 項待繳</b>` : ''}</div><div class="row wrap"><button class="btn" data-act="tab" data-v="fixed">固定支出</button><button class="btn alt" data-act="cats">分類說明與學習記憶</button></div></div>
 <div class="card pad" style="margin-top:10px"><h3>語音記帳設定</h3>
+<div class="set"><span>開啟即聽（從桌面圖示打開就直接開始說）</span><button class="sw ${S.set.listen ? 'on' : ''}" data-act="tog" data-k="listen" aria-label="開啟即聽"></button></div>
 <div class="set"><span>念出內容（讀回確認）</span><button class="sw ${S.set.readback ? 'on' : ''}" data-act="tog" data-k="readback" aria-label="讀回"></button></div>
 <div class="set"><span>自動儲存</span><select data-act="auto"><option value="0" ${S.set.auto === 0 ? 'selected' : ''}>不自動，要按儲存</option><option value="3" ${S.set.auto === 3 ? 'selected' : ''}>3 秒</option><option value="5" ${S.set.auto === 5 ? 'selected' : ''}>5 秒</option></select></div>
 <div class="set"><span>連續聆聽（存完繼續聽）</span><button class="sw ${S.set.cont ? 'on' : ''}" data-act="tog" data-k="cont" aria-label="連續"></button></div>
@@ -351,6 +353,93 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
   const undoToast = (ids, msg) => toast(msg, '復原', () => delEntries(ids), 8000);
   const summary = (items) => items.map((i) => `${i.note} ${money(i.amount)}`).join('、');
 
+
+  /* ---------- 常用品項一鍵記 ---------- */
+  const STARTERS = ['午餐', '咖啡', '捷運', '超市'];
+  const qkey = (n) => String(n || '').trim().toLowerCase();
+  const haptic = () => { try { if (navigator.vibrate) navigator.vibrate(28); } catch (e) {} };
+  function qdocs() { const m = {}; Object.values(S.docs).filter((d) => d.id[0] === 'q' && !d.x).forEach((d) => { try { const o = JSON.parse(d.j); if (o && o.k) m[o.k] = o; } catch (e) {} }); return m; }
+  function quickItems() {
+    const st = {};
+    live().filter((e) => !e.rt && e.n && e.n !== '其他').sort((a, b) => (a.d + a.t + a.u < b.d + b.t + b.u ? -1 : 1)).forEach((e) => {
+      const k = qkey(e.n); const o = st[k] || (st[k] = { k, n: e.n, cnt: 0, amts: [] });
+      o.cnt++; o.n = e.n; o.c = e.c; o.last = e.a; o.at = e.d + e.t + e.u; o.amts.push(e.a);
+    });
+    const qd = qdocs();
+    const all = Object.values(st).map((o) => {
+      const recent = o.amts.slice(-10), f = {}; recent.forEach((a) => { f[a] = (f[a] || 0) + 1; });
+      let best = o.last, bc = 0; Object.keys(f).forEach((a) => { const c = f[a]; if (c > bc || (c === bc && recent.lastIndexOf(+a) > recent.lastIndexOf(best))) { best = +a; bc = c; } });
+      const q = qd[o.k] || {};
+      return Object.assign({}, o, { a: q.a > 0 ? q.a : best, pin: !!q.pin, hide: !!q.hide });
+    });
+    const rank = (a, b) => b.cnt - a.cnt || (a.at < b.at ? 1 : -1);
+    const solid = all.filter((x) => x.cnt >= 2 || x.pin), few = solid.filter((x) => !x.hide).length < 4;
+    const pool = all.filter((x) => !x.hide && (x.cnt >= 2 || x.pin || few));
+    const vis = pool.filter((x) => x.pin).sort(rank).concat(pool.filter((x) => !x.pin).sort(rank)).slice(0, 8);
+    return { vis, hidden: all.filter((x) => x.hide).sort(rank), all };
+  }
+  function quickHTML() {
+    const { vis, hidden } = quickItems();
+    const tile = (it, starter) => {
+      const c = CATS[catIdx(starter ? P.categorize(it.n, learned()) : it.c)];
+      const on = ui.flashK === it.k;
+      return `<div class="qa ${on ? 'done' : ''} ${it.pin ? 'pin' : ''}" role="button" tabindex="0" data-act="${starter ? 'qa-start' : 'qa'}" data-k="${esc(it.k)}" data-n="${esc(it.n)}">${starter ? '' : `<i class="qe" data-act="qa-edit" data-k="${esc(it.k)}" aria-label="調整">⋯</i>`}<span class="qi">${on ? '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#2E8B57" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : catIcon(c, 'rec', 34)}</span><b>${esc(it.n)}</b><small>${starter ? '輸入金額' : money(it.a)}</small></div>`;
+    };
+    if (!vis.length) return `<div class="card quick"><div class="qh2"><b>⚡ 常用品項</b>${hidden.length ? '<button class="more" data-act="qa-manage">已隱藏 ' + hidden.length + '</button>' : ''}</div><div class="qgrid">${STARTERS.map((n) => tile({ n, k: qkey(n) }, true)).join('')}</div><div class="hint" style="margin:6px 2px 2px">記幾筆之後，這裡會自動變成你最常記的品項，一點就記。</div></div>`;
+    return `<div class="card quick"><div class="qh2"><b>⚡ 常用品項</b><span class="hint" style="margin:0">點一下就記・長按可調整</span>${hidden.length ? '<button class="more" data-act="qa-manage">已隱藏 ' + hidden.length + '</button>' : ''}</div><div class="qgrid">${vis.map((it) => tile(it, false)).join('')}</div></div>`;
+  }
+  const qFind = (k) => quickItems().all.find((x) => x.k === k);
+  function quickTap(k) {
+    const it = qFind(k); if (!it) return;
+    if (ui.flashK === k) return; // 防連點
+    if (!(it.a > 0)) return qaSheet(it);
+    const ids = addEntries([{ note: it.n, amount: it.a, category: it.c }]); haptic();
+    ui.flashK = k; render();
+    setTimeout(() => { if (ui.flashK === k) { ui.flashK = null; if (ui.view === 'home') render(); } }, 800);
+    toast(`已記：${it.n} ${money(it.a)}`, '復原', () => delEntries(ids), 3000);
+  }
+  function qPut(it, patch) {
+    const id = 'q_' + hash36(it.k); const old = qdocs()[it.k] || { k: it.k, n: it.n };
+    putDoc(id, Object.assign({}, old, { n: it.n }, patch));
+  }
+  function qaSheet(it) {
+    const cat = CATS[catIdx(it.starter ? P.categorize(it.n, learned()) : it.c)];
+    let amt = it.a > 0 ? String(it.a) : '';
+    openSheet(`<h2><span style="display:inline-flex;vertical-align:middle;margin-right:8px">${catIcon(cat, 'rec', 30)}</span>${esc(it.n)}<button class="x" data-act="close">✕</button></h2>
+<div class="qamt"><small>金額</small><b id="qd"></b></div>
+<div class="kp" id="kp">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map((k) => `<button data-kp="${k}">${k}</button>`).join('')}</div>
+${it.starter ? '' : '<label class="hint ck"><input type="checkbox" id="qdef"> 以後這個金額當預設</label>'}
+<div class="row"><button class="btn" id="qgo" style="flex:1">記一筆</button></div>
+${it.starter ? '' : `<div class="row" style="margin-top:8px"><button class="btn alt" id="qpin">${it.pin ? '取消置頂' : '📌 置頂'}</button><div class="sp"></div><button class="btn alt" id="qhide">從首頁隱藏</button></div>`}`);
+    const show = () => { $('#qd').textContent = amt ? money(Number(amt)) : '$ 0'; };
+    show();
+    $('#kp').onclick = (ev) => { const b = ev.target.closest('[data-kp]'); if (!b) return; const k = b.dataset.kp; if (k === '⌫') amt = amt.slice(0, -1); else if (amt.length < 8 && !(amt === '' && (k === '0' || k === '00'))) amt += k; show(); haptic(); };
+    $('#qgo').onclick = () => {
+      const a = Number(amt); if (!(a > 0)) { $('#qd').parentNode.classList.add('shake'); setTimeout(() => $('#qd') && $('#qd').parentNode.classList.remove('shake'), 400); return; }
+      const ids = addEntries([{ note: it.n, amount: a, category: it.starter ? P.categorize(it.n, learned()) : it.c }]);
+      if (!it.starter && $('#qdef') && $('#qdef').checked) qPut(it, { a });
+      closeSheet(); haptic(); toast(`已記：${it.n} ${money(a)}`, '復原', () => delEntries(ids), 3000);
+    };
+    if (!it.starter) {
+      $('#qpin').onclick = () => { qPut(it, { pin: it.pin ? 0 : 1 }); closeSheet(); toast(it.pin ? '已取消置頂' : '已置頂（全家共用）', null, null, 2500); };
+      $('#qhide').onclick = () => { qPut(it, { hide: 1, pin: 0 }); closeSheet(); toast('已從首頁隱藏「' + it.n + '」', '復原', () => qPut(it, { hide: 0 }), 5000); };
+    }
+  }
+  function qaManage() {
+    const { hidden } = quickItems();
+    openSheet(`<h2>已隱藏的常用品項<button class="x" data-act="close">✕</button></h2>${hidden.length ? hidden.map((it) => `<div class="dev"><div>${esc(it.n)}　<small style="color:#66728A">${money(it.a)}・記過 ${it.cnt} 次</small></div><button class="btn alt" style="height:28px;font-size:12px" data-act="qa-show" data-k="${esc(it.k)}">顯示</button></div>`).join('') : '<div class="hint">沒有隱藏的品項。</div>'}`);
+  }
+  // 長按調整
+  let lpT = 0, lpAt = 0, lpX = 0, lpY = 0;
+  document.addEventListener('pointerdown', (ev) => {
+    const t = ev.target.closest && ev.target.closest('.qa[data-act=qa]'); if (!t || ev.target.closest('.qe')) return;
+    lpX = ev.clientX; lpY = ev.clientY; clearTimeout(lpT);
+    lpT = setTimeout(() => { lpAt = Date.now(); haptic(); const it = qFind(t.dataset.k); if (it) qaSheet(it); }, 520);
+  });
+  ['pointerup', 'pointercancel', 'scroll'].forEach((n) => document.addEventListener(n, () => clearTimeout(lpT), true));
+  document.addEventListener('pointermove', (ev) => { if (Math.abs(ev.clientX - lpX) + Math.abs(ev.clientY - lpY) > 10) clearTimeout(lpT); });
+  document.addEventListener('contextmenu', (ev) => { if (ev.target.closest && ev.target.closest('.qa')) ev.preventDefault(); });
+
   /* ---------- 輸入記帳（打字） ---------- */
   function typeSheet(prefill) {
     openSheet(`<h2>記一筆<button class="x" data-act="close">✕</button></h2>
@@ -361,10 +450,19 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
     const inp = $('#qt'), pv = $('#qpv');
     const upd = () => {
       const r = P.parse(inp.value, popts());
-      pv.innerHTML = inp.value.trim() && !r.error ? `<div class="pv">${r.items.map((i) => `<div><span>${esc(i.note)}　<small style="color:#66728A">${i.category}${i.date ? ' · ' + i.date.slice(5).replace('-', '/') : ''}</small></span><b>- ${money(i.amount)}</b></div>`).join('')}</div>` : inp.value.trim() ? `<div class="hint" style="color:#C0301F">${r.error}（要有金額，例如 午餐 120）</div>` : '';
+      pv.innerHTML = inp.value.trim() && !r.error ? `<div class="pv ${r.uncertain ? 'wr' : ''}">${r.items.map((i) => `<div><span>${esc(i.note)}　<small style="color:#66728A">${i.category}${i.date ? ' · ' + i.date.slice(5).replace('-', '/') : ''}</small></span><b>- ${money(i.amount)}</b></div>`).join('')}${r.items.length > 1 ? `<div style="border-top:1px dashed #E1E5EC;margin-top:4px;padding-top:4px;color:#66728A"><span>共 ${r.items.length} 筆</span><b>- ${money(r.items.reduce((a, x) => a + x.amount, 0))}</b></div>` : ''}</div>${r.uncertain ? `<div class="hint" style="color:#C0301F">⚠ ${r.warn.map((w) => esc(w.text)).join('；')}。按「記下來」會先讓你確認。</div>` : ''}` : inp.value.trim() ? `<div class="hint" style="color:#C0301F">${r.error}（要有金額，例如 午餐 120）</div>` : '';
       return r;
     };
-    const go = () => { const r = upd(); if (r.error) { inp.focus(); return; } const ids = addEntries(r.items.map((i) => Object.assign({}, i))); closeSheet(); undoToast(ids, '已記：' + summary(r.items)); };
+    const go = () => {
+      const r = upd(); if (r.error) { inp.focus(); return; }
+      if (r.uncertain) { // 不確定 → 進確認畫面（可逐筆修改／刪除），不直接存
+        openSheet('', voiceCleanup); V.active = false; V.typed = true; V.heard = inp.value; V.state = 'confirm'; V.cdEnd = Infinity;
+        V.pending = r.items.map((i) => ({ note: i.note, amount: i.amount, category: i.category, autoCat: i.category, date: i.date, warn: i.warn || null })); V.warn = r.warn.map((w) => w.text);
+        r.warn.filter((w) => w.type === 'noamount' && w.note).forEach((w) => V.pending.push({ note: w.note, amount: 0, category: P.categorize(w.note, learned()), autoCat: P.categorize(w.note, learned()), date: null, warn: ['noamount'] }));
+        renderVoice(); return;
+      }
+      const ids = addEntries(r.items.map((i) => Object.assign({}, i))); closeSheet(); undoToast(ids, '已記：' + summary(r.items));
+    };
     inp.addEventListener('input', upd); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); $('#qgo').onclick = go;
     upd(); setTimeout(() => inp.focus(), 250);
   }
@@ -394,6 +492,7 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
   /* ---------- 語音 ---------- */
   const SRC = window.SpeechRecognition || window.webkitSpeechRecognition;
   const V = { active: false, rec: null, kind: '', finals: [], heard: '', pending: null, timer: null, lastKey: '', lastAt: 0, lastSaved: [], err: '', started: 0, state: 'listen', msg: '' };
+  window.__duck.V = V;
   const speak = (text, cb) => {
     if (!S.set.readback || !window.speechSynthesis) return cb();
     let done = false; const fin = () => { if (!done) { done = true; clearTimeout(tm); cb(); } };
@@ -402,9 +501,22 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
   };
   const readback = (items) => items.map((i) => `${i.note}，${i.amount}元`).join('，');
 
-  function voiceOpen() {
-    if (!SRC) { typeSheet(''); toast('這個瀏覽器不支援語音辨識，請改用鍵盤的 🎤 聽寫', null, null, 5000); return; }
-    V.active = true; V.pending = null; V.heard = ''; V.msg = ''; V.err = ''; V.state = 'listen'; V.started = Date.now();
+  const ENV = { line: /\bLine\//i.test(navigator.userAgent), ios: /iPhone|iPad|iPod/.test(navigator.userAgent), secure: window.isSecureContext !== false };
+  const isStandalone = () => { try { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch (e) { return false; } };
+  const KB_HINT = ENV.ios ? 'iPhone：按「改用打字」，再點鍵盤右下角的 🎤 聽寫，一樣能用說的。' : '也可以按「改用打字」，用鍵盤上的 🎤 聽寫。';
+  function voiceBlock() {
+    if (ENV.line) return ['LINE 內建瀏覽器不能用語音辨識', '請點右上角「⋯」→「用其他瀏覽器開啟」（Safari／Chrome），再加到主畫面。'];
+    if (!ENV.secure) return ['這個網址不是 https，瀏覽器不開放麥克風', '請用 https://duck-ledger.onrender.com 開啟。'];
+    if (!SRC) return ['這個瀏覽器不支援語音辨識', '建議改用 Chrome（Android）或 Safari（iPhone）。'];
+    return null;
+  }
+  function blockedSheet(b) {
+    openSheet(`<h2>語音記帳<button class="x" data-act="close">✕</button></h2><div class="heard" style="min-height:0;font-size:16px;font-weight:800;color:#C0301F">${esc(b[0])}</div><div class="hint">${esc(b[1])}</div><div class="hint">${esc(KB_HINT)}</div><div class="row" style="margin-top:12px"><button class="btn alt" data-act="close">關閉</button><div class="sp"></div><button class="btn" data-act="type" style="min-width:130px">改用打字</button></div>`);
+  }
+  function voiceOpen(opts) {
+    opts = opts || {};
+    const b = voiceBlock(); if (b) { blockedSheet(b); return; }
+    V.active = true; V.pending = null; V.typed = false; V.warn = []; V.heard = ''; V.msg = ''; V.err = ''; V.state = 'listen'; V.started = Date.now(); V.auto = !!opts.auto; V.userStarted = !opts.auto;
     renderVoice(); openSheet($('#sheet').innerHTML, voiceCleanup); startListen('main');
   }
   function voiceCleanup() { V.active = false; stopRec(); clearTimeout(V.timer); V.pending = null; try { speechSynthesis.cancel(); } catch (e) {} }
@@ -412,7 +524,7 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
   function startListen(kind) {
     stopRec(); if (!V.active) return;
     const rec = new SRC(); V.rec = rec; V.kind = kind; V.finals = []; V.err = ''; if (kind === 'main') V.heard = '';
-    rec.lang = 'zh-TW'; rec.interimResults = true; rec.maxAlternatives = 5; rec.continuous = false;
+    V.t0 = Date.now(); rec.lang = 'zh-TW'; rec.interimResults = true; rec.maxAlternatives = 5; rec.continuous = false;
     rec.onresult = (e) => {
       let interim = ''; const finals = [];
       for (let i = 0; i < e.results.length; i++) {
@@ -429,6 +541,8 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
   function setMic(on) { const m = $('#micbig'); if (m) m.classList.toggle('on', on); }
   function onRecEnd(kind) {
     setMic(false); if (!V.active) return;
+    // 開啟即聽被瀏覽器擋住（需要手勢）：改成一個大大的「開始講」
+    if (V.auto && !V.userStarted && !V.finals.length && !V.heard && (/not-allowed|service-not-allowed|start/.test(V.err) || Date.now() - V.t0 < 900)) { V.state = 'tap'; V.msg = ''; renderVoice(); return; }
     if (/not-allowed|service-not-allowed/.test(V.err)) { V.state = 'listen'; V.msg = '麥克風沒有開放權限，請到瀏覽器／系統設定允許麥克風，或改用 ✏️ 打字。'; renderVoice(); return; }
     const text = P.srJoin(V.finals.length ? V.finals : V.heard ? [V.heard] : []);
     if (text) return handleText(text, kind);
@@ -447,25 +561,31 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
       if (P.CONFIRM_RE.test(key)) return savePending();
       if (P.CANCEL_RE.test(key)) return cancelPending();
       const r = P.parse(text, popts());
-      if (!r.error) return setPending(r.items, text);
+      if (!r.error) return setPending(r.items, text, r);
       if (kind === 'cmd' && V.cdEnd - Date.now() > 900) startListen('cmd'); return;
     }
     if (P.UNDO_RE.test(key)) { if (V.lastSaved.length) { delEntries(V.lastSaved); toast('已復原上一筆', null, null, 3000); V.lastSaved = []; speak('已復原', () => {}); } else toast('沒有可復原的記錄', null, null, 2500); return resume(); }
     if (P.CONFIRM_RE.test(key) || P.CANCEL_RE.test(key)) return resume();
     const r = P.parse(text, popts());
     if (r.error) { V.heard = text; V.msg = '沒聽到金額，請再說一次，例如「午餐一百二」'; renderVoice(); return resume(); }
-    setPending(r.items, text);
+    setPending(r.items, text, r);
   }
   function resume() { if (!V.active) return; if (S.set.cont) startListen('main'); else { V.state = 'listen'; renderVoice(); } }
-  function setPending(items, text) {
+  function setPending(items, text, r) {
     stopRec(); clearTimeout(V.timer);
-    V.pending = items.map((i) => ({ note: i.note, amount: i.amount, category: i.category, autoCat: i.category, date: i.date }));
+    V.pending = items.map((i) => ({ note: i.note, amount: i.amount, category: i.category, autoCat: i.category, date: i.date, warn: i.warn || null }));
+    V.warn = [];
+    if (r && r.uncertain) { // 有不確定的地方：不自動儲存。有品項沒金額的，補一列讓使用者填
+      V.warn = r.warn.map((w) => w.text);
+      r.warn.filter((w) => w.type === 'noamount' && w.note).forEach((w) => V.pending.push({ note: w.note, amount: 0, category: P.categorize(w.note, learned()), autoCat: P.categorize(w.note, learned()), date: null, warn: ['noamount'] }));
+    }
     V.state = 'confirm'; V.heard = text; V.cdEnd = Infinity; renderVoice();
-    const go = () => { if (!V.active || !V.pending) return; startCountdown(); if (S.set.cmd) startListen('cmd'); };
-    speak(readback(V.pending), go);
+    const sure = !V.warn.length;
+    const go = () => { if (!V.active || !V.pending) return; if (sure) startCountdown(); else { V.cdEnd = Infinity; const bar = $('#cdbar'); if (bar) bar.parentNode.classList.add('hidden'); } if (S.set.cmd) startListen('cmd'); };
+    speak((V.pending.length > 1 ? '一共 ' + V.pending.length + ' 筆，' : '') + readback(V.pending.filter((i) => i.amount > 0)) + (sure ? '' : '。有幾處我不確定，請看一下再按儲存'), go);
   }
   function startCountdown() {
-    clearTimeout(V.timer); const sec = S.set.auto; const bar = $('#cdbar');
+    clearTimeout(V.timer); const sec = V.warn && V.warn.length ? 0 : S.set.auto; const bar = $('#cdbar');
     if (!sec) { V.cdEnd = Infinity; if (bar) bar.parentNode.classList.add('hidden'); return; }
     V.cdEnd = Date.now() + sec * 1000;
     if (bar) { bar.parentNode.classList.remove('hidden'); bar.style.transition = 'none'; bar.style.width = '100%'; void bar.offsetWidth; bar.style.transition = `width ${sec}s linear`; bar.style.width = '0%'; }
@@ -486,21 +606,36 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
     if (V.active && S.set.cont) { V.state = 'listen'; V.msg = ''; renderVoice(); setTimeout(() => startListen('main'), 300); } else closeSheet();
   }
   function renderVoice() {
-    const h = V.state === 'confirm' && V.pending ? `<h2>確認這筆？<button class="x" data-act="close">✕</button></h2>
-<div class="heard" style="font-size:13px;color:#66728A;min-height:0">聽到：${esc(V.heard)}</div>
-${V.pending.map((p, i) => `<div class="pv" style="margin-top:8px"><div class="row"><input class="inp vp" data-i="${i}" data-k="note" value="${esc(p.note)}" style="height:38px;font-size:15px"><input class="inp vp" data-i="${i}" data-k="amount" inputmode="decimal" value="${p.amount}" style="height:38px;font-size:15px;width:96px;text-align:right"></div>
-<select class="inp vs" data-i="${i}" style="height:36px;font-size:14px;margin-top:6px">${CATS.map((c) => `<option ${c.name === p.category ? 'selected' : ''}>${c.name}</option>`).join('')}</select></div>`).join('')}
-<div class="cd ${S.set.auto ? '' : 'hidden'}"><div id="cdbar"></div></div>
-<div class="row"><button class="btn alt" data-act="vcancel" style="flex:1">取消</button><button class="btn" data-act="vsave" style="flex:2">${S.set.auto ? '對，現在存' : '儲存'}</button></div>
-<div class="hint" style="text-align:center">${S.set.auto ? S.set.auto + ' 秒後自動儲存；' : ''}說「對」立刻存、「取消」不存；點欄位可修改。</div>`
-      : `<h2>語音記帳<button class="x" data-act="close">✕</button></h2>
+    const sure = !(V.warn && V.warn.length), autoOn = S.set.auto && sure && !V.typed;
+    const rowH = (p, i) => `<div class="pv ${p.warn && p.warn.length ? 'wr' : ''}" style="margin-top:8px"><div class="row"><input class="inp vp" data-i="${i}" data-k="note" value="${esc(p.note)}" placeholder="品項" style="height:38px;font-size:15px"><input class="inp vp" data-i="${i}" data-k="amount" inputmode="decimal" value="${p.amount || ''}" placeholder="金額" style="height:38px;font-size:15px;width:96px;text-align:right"><button class="rm" data-act="vdel" data-i="${i}" aria-label="刪除這筆">✕</button></div>
+<select class="inp vs" data-i="${i}" style="height:36px;font-size:14px;margin-top:6px">${CATS.map((c) => `<option ${c.name === p.category ? 'selected' : ''}>${c.name}</option>`).join('')}</select></div>`;
+    let h;
+    if (V.state === 'confirm' && V.pending) {
+      const n = V.pending.length;
+      h = `<h2>${sure ? (n > 1 ? '確認這 ' + n + ' 筆？' : '確認這筆？') : '請確認這 ' + n + ' 筆'}<button class="x" data-act="close">✕</button></h2>
+<div class="heard" style="font-size:13px;color:#66728A;min-height:0">${V.typed ? '輸入' : '聽到'}：${esc(V.heard)}</div>
+${sure ? '' : `<div class="warnbox"><b>⚠ 有 ${V.warn.length} 處不確定，所以沒有自動儲存</b>${V.warn.map((w) => '<div>・' + esc(w) + '</div>').join('')}</div>`}
+${V.pending.map(rowH).join('')}
+<div class="row" style="margin-top:8px"><button class="btn alt" data-act="vadd" style="height:32px;font-size:13px;padding:0 14px">＋ 加一筆</button></div>
+<div class="cd ${autoOn ? '' : 'hidden'}"><div id="cdbar"></div></div>
+<div class="row"><button class="btn alt" data-act="vcancel" style="flex:1">取消</button><button class="btn" data-act="vsave" style="flex:2">${autoOn ? '對，現在存' : '儲存'}</button></div>
+<div class="hint" style="text-align:center">${autoOn ? S.set.auto + ' 秒後自動儲存；' : ''}${V.typed ? '' : '說「對」立刻存、「取消」不存；'}點欄位可修改，✕ 刪掉那一筆。</div>`;
+    } else if (V.state === 'tap') {
+      h = `<h2>語音記帳<button class="x" data-act="close">✕</button></h2>
+<div class="micbig" id="micbig" data-act="vmic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#18243C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4"/></svg></div>
+<button class="btn big" data-act="vmic" style="width:100%;height:52px;font-size:18px;margin-top:6px">開始講</button>
+<div class="hint" style="text-align:center">手機的安全規定：要點一下才能開麥克風。按「開始講」，再說「午餐一百二 咖啡六十」。</div>
+<div class="hint" style="text-align:center">${esc(KB_HINT)}</div>
+<div class="row" style="margin-top:8px"><button class="btn alt" data-act="type">改用打字</button><div class="sp"></div><button class="btn alt" data-act="close">關閉</button></div>`;
+    } else {
+      h = `<h2>語音記帳<button class="x" data-act="close">✕</button></h2>
 <div class="micbig ${V.rec ? 'on' : ''}" id="micbig" data-act="vmic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#18243C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4"/></svg></div>
 <div class="heard" id="heard">${esc(V.heard)}</div>
-<div class="hint" style="text-align:center;color:${V.msg ? '#C0301F' : '#66728A'}">${esc(V.msg) || '說「午餐一百二」「超市六百八十」「捷運四十」，可一次說多筆'}</div>
+<div class="hint" style="text-align:center;color:${V.msg ? '#C0301F' : '#66728A'}">${esc(V.msg) || '說「午餐一百二」「超市六百八十」「捷運四十」，可一次說多筆：「午餐一百二 咖啡六十 捷運四十」'}</div>
 <div class="set" style="margin-top:8px"><span>連續聆聽</span><button class="sw ${S.set.cont ? 'on' : ''}" data-act="tog" data-k="cont" aria-label="連續"></button></div>
 <div class="row" style="margin-top:8px"><button class="btn alt" data-act="type">改用打字</button><div class="sp"></div><button class="btn alt" data-act="close">關閉</button></div>`;
+    }
     $('#sheet').innerHTML = h;
-    if (V.state === 'confirm' && V.pending && V.cdEnd !== Infinity && S.set.auto) { /* 倒數條在 startCountdown 時啟動 */ }
   }
   // 確認面板內的編輯
   document.addEventListener('input', (ev) => { const t = ev.target; if (t.classList && t.classList.contains('vp') && V.pending) { const p = V.pending[+t.dataset.i]; if (t.dataset.k === 'note') { p.note = t.value; if (!p.manual) { const c2 = P.categorize(t.value, learned()); if (c2 !== '其他支出') { p.category = c2; p.autoCat = c2; } } } else p.amount = parseFloat(t.value) || 0; } });
@@ -532,7 +667,7 @@ ${V.pending.map((p, i) => `<div class="pv" style="margin-top:8px"><div class="ro
       const sent = {}; chunk.forEach((id) => { sent[id] = rec(id) && rec(id).u; });
       const changes = chunk.map(rec).filter(Boolean).map((e) => (isDocId(e.id) ? { id: e.id, u: e.u, j: e.j, x: e.x ? 1 : undefined } : { id: e.id, d: e.d, t: e.t, c: e.c, n: e.n, a: e.a, by: e.by, u: e.u, rt: e.rt, dd: e.dd, x: e.x ? 1 : undefined }));
       let slowT = setTimeout(() => { ui.sync = 'wake'; if (ui.view === 'me') rerender(); }, 6000);
-      let res; try { res = await post('/api/sync', { rid: r.rid, did: r.did, since: S.since, changes, v: 2, deviceName: S.name || '裝置' }); } finally { clearTimeout(slowT); }
+      let res; try { res = await post('/api/sync', { rid: r.rid, did: r.did, since: S.since, changes, v: 3, deviceName: S.name || '裝置' }); } finally { clearTimeout(slowT); }
       if (res.status === 401) { ui.sync = 'bad'; ui.syncMsg = '房間已失效，請重新加入'; rerender(); return; }
       if (res.status !== 200) throw new Error('http ' + res.status);
       const b = res.body;
@@ -663,7 +798,14 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
       case 'close': closeSheet(); break;
       case 'type': if (V.active) { voiceCleanup(); } typeSheet(''); break;
       case 'voice': voiceOpen(); break;
-      case 'vmic': if (!V.rec) { V.msg = ''; V.started = Date.now(); renderVoice(); startListen('main'); } else { try { V.rec.stop(); } catch (e) {} } break;
+      case 'vmic': if (!V.rec) { V.msg = ''; V.userStarted = true; V.state = 'listen'; V.started = Date.now(); renderVoice(); startListen('main'); } else { try { V.rec.stop(); } catch (e) {} } break;
+      case 'qa': if (Date.now() - lpAt < 700) break; quickTap(el.dataset.k); break;
+      case 'qa-edit': { const it = qFind(el.dataset.k); if (it) qaSheet(it); break; }
+      case 'qa-start': qaSheet({ n: el.dataset.n, k: el.dataset.k, a: 0, starter: true }); break;
+      case 'qa-manage': qaManage(); break;
+      case 'qa-show': { const it = qFind(el.dataset.k); if (it) { qPut(it, { hide: 0 }); } qaManage(); break; }
+      case 'vdel': { pauseCountdown(); if (V.pending) { V.pending.splice(+el.dataset.i, 1); if (!V.pending.length) cancelPending(); else renderVoice(); } break; }
+      case 'vadd': { pauseCountdown(); if (V.pending) { V.pending.push({ note: '', amount: 0, category: '其他支出', autoCat: '其他支出', date: null }); renderVoice(); setTimeout(() => { const ins = document.querySelectorAll('.vp[data-k=note]'); ins[ins.length - 1] && ins[ins.length - 1].focus(); }, 30); } break; }
       case 'vsave': savePending(); break;
       case 'vcancel': cancelPending(); break;
       case 'tog': { const k = el.dataset.k; S.set[k] = !S.set[k]; save(); if (V.active) renderVoice(); else render(); break; }
@@ -709,4 +851,17 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
   if (qcode && !(S.room && S.room.code === qcode)) setTimeout(() => joinConfirm(qcode, true), 200);
   else if (qcode) history.replaceState(null, '', '/');
   else if (!S.room && !S.welcomed) setTimeout(welcomeSheet, 300);
+  // 開啟即聽：?voice=1（含 PWA 捷徑）一定啟動；從桌面圖示（standalone）打開時看「開啟即聽」設定；?voice=0 關掉
+  const vq = new URLSearchParams(location.search).get('voice');
+  const joining = qcode && !(S.room && S.room.code === qcode);
+  const canAuto = () => !joining && (S.room || S.welcomed) && !$('#mask').classList.contains('show') && !V.active;
+  if (vq !== null) history.replaceState(null, '', '/');
+  if (vq === '1' || (vq !== '0' && S.set.listen && isStandalone())) setTimeout(() => { if (canAuto()) voiceOpen({ auto: true }); }, 450);
+  // 從背景回到前景（iPhone 主畫面 App 常是「喚醒」而不是重開）：放久了就再自動開聽
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 30000 && S.set.listen && isStandalone() && canAuto()) setTimeout(() => { if (canAuto()) voiceOpen({ auto: true }); }, 300);
+    hiddenAt = 0;
+  });
 })();
