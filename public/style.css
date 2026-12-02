@@ -176,10 +176,15 @@ select.inp{appearance:auto;-webkit-appearance:menulist}
 /* 換頁：標題與內容淡入＋微滑，底部分頁列與按鈕不動（原 page-vt-out / page-vt-in / page-enter） */
 .hero,.ph{view-transition-name:app-head}
 .body,.page{view-transition-name:app-main}
-.tabs{view-transition-name:app-nav}
-.fabs{view-transition-name:app-fabs}
 ::view-transition{pointer-events:none}
-::view-transition-old(root),::view-transition-new(root),::view-transition-old(app-nav),::view-transition-new(app-nav),::view-transition-old(app-fabs),::view-transition-new(app-fabs){animation:none}
+/* 底部按鈕與分頁列不在動畫裡：只留「新畫面」的根層，不疊舊的、不淡入淡出（疊兩層半透明的分頁列會閃） */
+::view-transition-group(root),::view-transition-group(app-nav),::view-transition-group(app-fab-a),::view-transition-group(app-fab-b){animation:none}
+::view-transition-old(root),::view-transition-old(app-nav),::view-transition-old(app-fab-a),::view-transition-old(app-fab-b){display:none}
+::view-transition-new(root),::view-transition-new(app-nav),::view-transition-new(app-fab-a),::view-transition-new(app-fab-b){animation:none;opacity:1}
+/* 分頁列與兩顆浮動按鈕各自成一層（畫在頁面內容之上、位置固定、只留新畫面） */
+.tabs{view-transition-name:app-nav}
+.fab.pen{view-transition-name:app-fab-a}
+.fab:not(.pen){view-transition-name:app-fab-b}
 @keyframes page-vt-out{to{opacity:0;transform:translateY(-6px) scale(.985)}}
 @keyframes page-vt-in{from{opacity:0;transform:translateY(8px) scale(.985)}}
 ::view-transition-old(app-head),::view-transition-old(app-main){animation:220ms ease-out both page-vt-out}
@@ -205,4 +210,4 @@ select.inp{appearance:auto;-webkit-appearance:menulist}
 .toast.has-action span{white-space:normal;font-size:17px;font-weight:900;color:#18243C}
 .toast.has-action button{pointer-events:auto;height:44px;min-width:84px;padding:0 16px;border-radius:12px;background:#18243C;color:#FFD43B;font-size:18px;font-weight:900;letter-spacing:.04em}
 .toast.has-action button:active{filter:brightness(1.25)}
-@media (prefers-reduced-motion:reduce){.hero,.ph,.body,.page,.tabs,.fabs{view-transition-name:none}.page-enter,.dup-flash,.lrow.remote-flash,.dot.pulse{animation:none!important}.press-flash,.press-flash.is-out{transition:none!important;opacity:0!important}.hold-btn.holding::after{transition:none;transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.hero,.ph,.body,.page,.tabs,.fab{view-transition-name:none}.page-enter,.dup-flash,.lrow.remote-flash,.dot.pulse{animation:none!important}.press-flash,.press-flash.is-out{transition:none!important;opacity:0!important}.hold-btn.holding::after{transition:none;transform:scaleX(1)}}

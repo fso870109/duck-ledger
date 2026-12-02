@@ -29,11 +29,12 @@
   FX.buzz = buzz;
 
   /* ---- 按下光暈 ---- */
-  const PRESS_SEL = 'button, .qa, .sw, .lrow, .chip, .tab, .micbig, .kp button, .btn';
+  const PRESS_SEL = 'button, .qa, .sw, .lrow, .chip, .micbig, .kp button, .btn';
   function pressFlashTarget(e) {
     const t = e.target && e.target.closest && e.target.closest(PRESS_SEL);
     if (!t || t.disabled) return null;
     if (t.closest('input, textarea, select')) return null;
+    if (t.closest('.tabs, .fabs')) return null; // 底部分頁列與浮動按鈕固定不動，不放光暈
     return t;
   }
   function startPressFlash(e) {

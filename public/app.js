@@ -306,13 +306,21 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
 
   /* ---------- 版面 ---------- */
   const TABS = [['home', '首頁', 't_home'], ['rank', '排行榜', 't_bars'], ['records', '紀錄', 't_cal'], ['me', '我的', 't_user']];
+  /* 底部「記帳／語音」按鈕與分頁列：只在啟動時建一次（放在 #app 外面），換頁／同步重畫時完全不動，只更新哪個分頁亮起來 */
+  const FABS_HTML = `<button class="fab pen" data-act="type" aria-label="輸入記帳"><svg viewBox="0 0 24 24" fill="none" stroke="#18243C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
+<button class="fab" data-act="voice" aria-label="語音記帳"><svg viewBox="0 0 24 24" fill="none" stroke="#18243C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4"/></svg></button>`;
+  const TAB_ICON = (k, t, ic) => `<button class="tab" data-act="tab" data-v="${k}" aria-label="${t}"><span class="in"><span class="ti" style="-webkit-mask-image:url(/img/${ic}.png);mask-image:url(/img/${ic}.png)"></span><small>${t}</small></span></button>`;
+  function updateChrome() {
+    const f = $('#fabs'), n = $('#tabs');
+    if (!f.firstChild) f.innerHTML = FABS_HTML;
+    if (!n.firstChild) n.innerHTML = TABS.map(([k, t, ic]) => TAB_ICON(k, t, ic)).join('');
+    [...n.children].forEach((b) => b.classList.toggle('on', ui.view === b.dataset.v || (b.dataset.v === 'me' && ui.view === 'fixed')));
+  }
   function render() {
     const app = $('#app');
     const body = { home: homeHTML, rank: rankHTML, records: recordsHTML, me: meHTML, fixed: fixedHTML }[ui.view]();
-    app.innerHTML = body + `
-<div class="fabs"><button class="fab pen" data-act="type" aria-label="輸入記帳"><svg viewBox="0 0 24 24" fill="none" stroke="#18243C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
-<button class="fab" data-act="voice" aria-label="語音記帳"><svg viewBox="0 0 24 24" fill="none" stroke="#18243C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4"/></svg></button></div>
-<nav class="tabs">${TABS.map(([k, t, ic]) => `<button class="tab ${ui.view === k || (k === 'me' && ui.view === 'fixed') ? 'on' : ''}" data-act="tab" data-v="${k}" aria-label="${t}"><span class="in"><span class="ti" style="-webkit-mask-image:url(/img/${ic}.png);mask-image:url(/img/${ic}.png)"></span><small>${t}</small></span></button>`).join('')}</nav>`;
+    app.innerHTML = body;
+    updateChrome();
     if (ui.view === 'me' && S.room) drawQR($('#qrc'), inviteLink());
   }
   FX.onFlashExpire = () => rerender();

@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/parser.test.js test/recur.test.js test/multi.test.js test/sync.test.js"
+    "test": "node --test test/parser.test.js test/recur.test.js test/multi.test.js test/sync.test.js",
+    "fabcheck": "node test/ui/fabcheck.cjs \"\" /tmp/fabcheck && python3 test/ui/fabcheck.py /tmp/fabcheck"
   },
   "engines": {
     "node": ">=18"
