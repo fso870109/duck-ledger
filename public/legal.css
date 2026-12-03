@@ -1,5 +1,5 @@
 body{margin:0;background:#E9F3FC;color:#18243C;font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;line-height:1.75;-webkit-text-size-adjust:100%}
-main{max-width:720px;margin:0 auto;padding:16px 16px 60px}
+main{max-width:720px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 24px) 16px 60px}
 .top{display:flex;align-items:center;gap:10px;margin:6px 0 10px}.top img{width:44px;height:44px;border-radius:12px}.top a{color:#2D6CB5;font-size:14px;text-decoration:none;font-weight:700}
 h1{font-size:24px;margin:8px 0 4px}h2{font-size:18px;margin:26px 0 6px;padding-top:6px;border-top:2px solid #FFD972}h3{font-size:15px;margin:14px 0 2px}
 p,li{font-size:15px}.meta{color:#66728A;font-size:13px}

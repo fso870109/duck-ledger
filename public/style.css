@@ -1,12 +1,12 @@
-:root{--navy:#18243C;--gray:#66728A;--pill:#F1F2F5;--red:#F04632;--green:#4BB46E;--yellow:#FEE58E;--yellow2:#FFC93C;--bg:#FAF9F9;--tabh:52px;}
+:root{--sat:env(safe-area-inset-top,0px);--top:calc(var(--sat) + 20px);--navy:#18243C;--gray:#66728A;--pill:#F1F2F5;--red:#F04632;--green:#4BB46E;--yellow:#FEE58E;--yellow2:#FFC93C;--bg:#FAF9F9;--tabh:52px;}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:#E9F3FC;color:var(--navy);font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei","Heiti TC",sans-serif;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;cursor:pointer}
 img{display:block;max-width:100%;-webkit-user-drag:none}
-#app{position:relative;max-width:430px;min-height:100vh;margin:0 auto;background:linear-gradient(180deg,#DBEFFD 0,#E4F2FE 51px,#E8F4FE 189px,#ECF6FE 216px,#F4F8FC 244px,#F8F9FB 270px,#FAF9F9 290px);background-color:var(--bg);overflow-x:hidden;padding-bottom:calc(var(--tabh) + 34px + env(safe-area-inset-bottom))}
+#app{position:relative;max-width:430px;min-height:100vh;margin:0 auto;background:linear-gradient(#DBEFFD,#DBEFFD) 0 0/100% var(--top) no-repeat,linear-gradient(180deg,#DBEFFD 0,#E4F2FE 51px,#E8F4FE 189px,#ECF6FE 216px,#F4F8FC 244px,#F8F9FB 270px,#FAF9F9 290px) 0 var(--top)/100% 290px no-repeat;background-color:var(--bg);overflow-x:hidden;padding-bottom:calc(var(--tabh) + 34px + env(safe-area-inset-bottom))}
 .abs{position:absolute}
 .card{position:relative;background:#fff;border-radius:22px;box-shadow:0 2px 12px rgba(90,110,150,.13);color:var(--navy)}
-.hero{position:relative;width:100%}
+.hero{position:relative;width:100%;margin-top:var(--top)}
 .hero img.bg{width:100%;height:auto}
 .hero svg{position:absolute;left:0;top:0;width:100%;height:100%}
 .hero svg text{font-family:inherit}
@@ -60,7 +60,7 @@ img{display:block;max-width:100%;-webkit-user-drag:none}
 .fab.pen svg{width:21px;height:21px}
 /* sub pages */
 .page{padding:0 12px}
-.ph{padding:calc(14px + env(safe-area-inset-top)) 6px 8px;display:flex;align-items:center;justify-content:space-between}
+.ph{padding:calc(var(--top) + 2px) 6px 8px;display:flex;align-items:center;justify-content:space-between}
 .ph h1{margin:0;font-size:21px;font-weight:800;position:relative;display:inline-block}
 .ph h1:after{content:"";position:absolute;left:0;right:-4px;bottom:-4px;height:6px;border-radius:6px;background:linear-gradient(90deg,#FFD84D,#FFE99A);z-index:-1;transform:rotate(-1deg)}
 .mpill{position:relative;height:28px;padding:0 12px;border-radius:999px;background:#fff;box-shadow:0 1px 6px rgba(90,110,150,.15);font-size:13px;font-weight:600;display:flex;align-items:center;gap:5px}
@@ -206,7 +206,7 @@ select.inp{appearance:auto;-webkit-appearance:menulist}
 .dot.pulse{animation:sync-pulse 1s ease-in-out infinite}
 @keyframes sync-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.75)}}
 /* 「復原」提示：沿用拍賣場那個又大又亮的黃色條（.toast.has-action），改成放在上方、小鴨黃底＋深藍字 */
-.toast.has-action{top:calc(env(safe-area-inset-top) + 10px);bottom:auto;left:10px;right:10px;transform:none;max-width:none;width:auto;min-height:56px;padding:8px 8px 8px 16px;border-radius:18px;background:#FFD43B;color:#18243C;font-size:17px;font-weight:900;line-height:1.25;box-shadow:0 8px 24px rgba(24,36,60,.35);border:2px solid #18243C;z-index:10050;pointer-events:none;white-space:normal;justify-content:space-between}
+.toast.has-action{top:calc(var(--sat) + 10px);bottom:auto;left:10px;right:10px;transform:none;max-width:none;width:auto;min-height:56px;padding:8px 8px 8px 16px;border-radius:18px;background:#FFD43B;color:#18243C;font-size:17px;font-weight:900;line-height:1.25;box-shadow:0 8px 24px rgba(24,36,60,.35);border:2px solid #18243C;z-index:10050;pointer-events:none;white-space:normal;justify-content:space-between}
 .toast.has-action span{white-space:normal;font-size:17px;font-weight:900;color:#18243C}
 .toast.has-action button{pointer-events:auto;height:44px;min-width:84px;padding:0 16px;border-radius:12px;background:#18243C;color:#FFD43B;font-size:18px;font-weight:900;letter-spacing:.04em}
 .toast.has-action button:active{filter:brightness(1.25)}
@@ -259,7 +259,7 @@ em.bad,em.warn,em.ok{font-style:normal;font-size:11.5px}
 .goal .gt{display:flex;justify-content:space-between;align-items:center;font-size:15px}
 .dep{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #F0F1F4;font-size:13px}.dep span{flex:1}.dep .x{width:24px;height:24px;font-size:12px}
 .bk{font-size:12.5px;font-weight:600}.bk.stale{color:#C7870A}
-#alertbox .toast.has-action{top:calc(env(safe-area-inset-top) + 78px)}
+#alertbox .toast.has-action{top:calc(var(--sat) + 78px)}
 #alertbox .toast.has-action.over{background:#FFB4A8;border-color:#7A1D10}
 #alertbox .aclose{min-width:44px;padding:0;background:transparent;color:#18243C;font-size:18px}
 /* v2：帳號／意見回饋 */
