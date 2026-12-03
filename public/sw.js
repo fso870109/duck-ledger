@@ -1,6 +1,6 @@
 /* 離線外殼快取：頁面與圖片先用快取，資料同步一律走網路 */
-const V = 'duck-ledger-v9';
-const SHELL = ['/', '/style.css?v=9', '/parser.js?v=9', '/recur.js?v=9', '/fx.js?v=9', '/logic.js?v=9', '/feat.js?v=9', '/account.js?v=9', '/app.js?v=9', '/qrcode.js', '/icons/icon-192.png'];
+const V = 'duck-ledger-v10';
+const SHELL = ['/', '/style.css?v=10', '/parser.js?v=10', '/recur.js?v=10', '/fx.js?v=10', '/logic.js?v=10', '/feat.js?v=10', '/account.js?v=10', '/app.js?v=10', '/qrcode.js', '/icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

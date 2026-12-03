@@ -216,7 +216,7 @@ ${r ? `<div class="row wrap" style="margin-top:12px"><button class="btn alt" dat
 <div class="card pad" style="margin-top:10px"><h3>固定支出與提醒</h3><div class="hint" style="margin:0 0 8px">房貸、水電、稅費、保險…設定一次，到期前在首頁提醒，一鍵「已繳」記帳。${dueItems().length ? `<b style="color:#C0301F">目前 ${dueItems().length} 項待繳</b>` : ''}</div><div class="row wrap"><button class="btn" data-act="tab" data-v="fixed">固定支出</button><button class="btn alt" data-act="cats">分類說明與學習記憶</button></div></div>
 ${F.meCards()}
 <div class="card pad" style="margin-top:10px"><h3>語音記帳設定</h3>
-<div class="set"><span>開啟即聽（從桌面圖示打開就直接開始說）</span><button class="sw ${S.set.listen ? 'on' : ''}" data-act="tog" data-k="listen" aria-label="開啟即聽"></button></div>
+<div class="set"><span>開啟即聽（打開 App 就直接開始說）</span><button class="sw ${S.set.listen ? 'on' : ''}" data-act="tog" data-k="listen" aria-label="開啟即聽"></button></div>
 <div class="set"><span>震動回饋（點常用品項、存檔時）</span><button class="sw ${S.set.vibrate ? 'on' : ''}" data-act="tog" data-k="vibrate" aria-label="震動回饋"></button></div>
 <div class="set"><span>念出內容（讀回確認）</span><button class="sw ${S.set.readback ? 'on' : ''}" data-act="tog" data-k="readback" aria-label="讀回"></button></div>
 <div class="set"><span>自動儲存</span><select data-act="auto"><option value="0" ${S.set.auto === 0 ? 'selected' : ''}>不自動，要按儲存</option><option value="3" ${S.set.auto === 3 ? 'selected' : ''}>3 秒</option><option value="5" ${S.set.auto === 5 ? 'selected' : ''}>5 秒</option></select></div>
@@ -514,10 +514,10 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
   const readback = (items) => items.map((i) => `${i.note}，${i.amount}元`).join('，');
 
   const ENV = { line: /\bLine\//i.test(navigator.userAgent), ios: /iPhone|iPad|iPod/.test(navigator.userAgent), secure: window.isSecureContext !== false };
-  const isStandalone = () => { try { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch (e) { return false; } };
+  const isStandalone = () => { try { if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return true; return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch (e) { return false; } };
   const KB_HINT = ENV.ios ? 'iPhone：按「改用打字」，再點鍵盤右下角的 🎤 聽寫，一樣能用說的。' : '也可以按「改用打字」，用鍵盤上的 🎤 聽寫。';
   function voiceBlock() {
-    if (ENV.line) return ['LINE 內建瀏覽器不能用語音辨識', '請點右上角「⋯」→「用其他瀏覽器開啟」（Safari／Chrome），再加到主畫面。'];
+    if (ENV.line) return ['LINE 內建瀏覽器不能用語音辨識', '請點右上角「⋯」→「用其他瀏覽器開啟」（Safari／Chrome）。'];
     if (!ENV.secure) return ['這個網址不是 https，瀏覽器不開放麥克風', '請用 https 網址（' + location.host + '）開啟。'];
     if (!SRC) return ['這個瀏覽器不支援語音辨識', '建議改用 Chrome（Android）或 Safari（iPhone）。'];
     return null;
@@ -911,13 +911,13 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
   if (qcode && !(S.room && S.room.code === qcode)) setTimeout(() => joinConfirm(qcode, true), 200);
   else if (qcode) history.replaceState(null, '', '/');
   else if (!S.room && !S.welcomed) setTimeout(welcomeSheet, 300);
-  // 開啟即聽：?voice=1（含 PWA 捷徑）一定啟動；從桌面圖示（standalone）打開時看「開啟即聽」設定；?voice=0 關掉
+  // 開啟即聽：?voice=1 一定啟動；以 App（Capacitor 原生殼）或獨立視窗（standalone）打開時看「開啟即聽」設定；?voice=0 關掉
   const vq = new URLSearchParams(location.search).get('voice');
   const joining = qcode && !(S.room && S.room.code === qcode);
   const canAuto = () => !joining && (S.room || S.welcomed) && !$('#mask').classList.contains('show') && !V.active;
   if (vq !== null) history.replaceState(null, '', '/');
   if (vq === '1' || (vq !== '0' && S.set.listen && isStandalone())) setTimeout(() => { if (canAuto()) voiceOpen({ auto: true }); }, 450);
-  // 從背景回到前景（iPhone 主畫面 App 常是「喚醒」而不是重開）：放久了就再自動開聽
+  // 從背景回到前景（手機 App 常是「喚醒」而不是重開）：放久了就再自動開聽
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
