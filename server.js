@@ -9,6 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const { createMailer } = require('./lib/mailer');
+const { createAccounts } = require('./lib/accounts');
 
 const PORT = Number(process.env.PORT || 10000);
 const PUBLIC = path.join(__dirname, 'public');
@@ -52,6 +54,22 @@ function memoryStore() {
       return { rev: x.meta.rev, accepted: acc, size: x.e.size };
     },
     async since(r, since) { const x = rooms.get(r); return [...x.e.values()].filter((e) => e.r > since); },
+    async deleteRoom(r) { rooms.delete(r); },
+    async roomIds() { return [...rooms.keys()]; },
+    kv: memKV(),
+  };
+}
+/* 帳號／意見回饋用的簡單鍵值（含到期時間與集合） */
+function memKV() {
+  const m = new Map(), sets = new Map();
+  const live = (k) => { const x = m.get(k); if (!x) return null; if (x.exp && x.exp < Date.now()) { m.delete(k); return null; } return x; };
+  return {
+    async get(k) { const x = live(k); return x ? x.v : null; },
+    async set(k, v, ttl) { m.set(k, { v: String(v), exp: ttl ? Date.now() + ttl * 1000 : 0 }); },
+    async del(k) { m.delete(k); },
+    async sadd(k, v) { if (!sets.has(k)) sets.set(k, new Set()); sets.get(k).add(v); },
+    async srem(k, v) { const x = sets.get(k); if (x) { x.delete(v); if (!x.size) sets.delete(k); } },
+    async smembers(k) { return [...(sets.get(k) || [])]; },
   };
 }
 async function redisStore(url) {
@@ -67,9 +85,13 @@ async function redisStore(url) {
     async meta(r) {
       const h = await cli.hGetAll(K(r, 'meta'));
       if (!h || h.created === undefined) return null;
-      return { created: Number(h.created), rev: Number(h.rev || 0), devices: JSON.parse(h.devices || '{}'), revoked: JSON.parse(h.revoked || '{}') };
+      const base = { created: Number(h.created), rev: Number(h.rev || 0), devices: JSON.parse(h.devices || '{}'), revoked: JSON.parse(h.revoked || '{}') };
+      return Object.assign(base, h.x ? JSON.parse(h.x) : {});
     },
-    async saveMeta(r, m) { await cli.hSet(K(r, 'meta'), { devices: JSON.stringify(m.devices), revoked: JSON.stringify(m.revoked) }); },
+    async saveMeta(r, m) {
+      const { created, rev, devices, revoked, ...extra } = m;
+      await cli.hSet(K(r, 'meta'), { devices: JSON.stringify(devices), revoked: JSON.stringify(revoked), x: JSON.stringify(extra) });
+    },
     async count() { return cli.sCard('duck:rooms'); },
     async apply(r, changes) {
       let acc = 0; let rev = Number(await cli.hGet(K(r, 'meta'), 'rev') || 0);
@@ -86,6 +108,16 @@ async function redisStore(url) {
       const all = await cli.hGetAll(K(r, 'e')); const out = [];
       for (const v of Object.values(all)) { const e = JSON.parse(v); if (e.r > since) out.push(e); }
       return out;
+    },
+    async deleteRoom(r) { await cli.del([K(r, 'meta'), K(r, 'e')]); await cli.sRem('duck:rooms', r); },
+    async roomIds() { return cli.sMembers('duck:rooms'); },
+    kv: {
+      async get(k) { return cli.get('duck:kv:' + k); },
+      async set(k, v, ttl) { if (ttl) await cli.set('duck:kv:' + k, String(v), { EX: ttl }); else await cli.set('duck:kv:' + k, String(v)); },
+      async del(k) { await cli.del('duck:kv:' + k); },
+      async sadd(k, v) { await cli.sAdd('duck:kvs:' + k, v); },
+      async srem(k, v) { await cli.sRem('duck:kvs:' + k, v); },
+      async smembers(k) { return cli.sMembers('duck:kvs:' + k); },
     },
   };
 }
@@ -143,10 +175,21 @@ function cleanEntry(c) {
 }
 
 /* ---------- 伺服器 ---------- */
-async function main() {
+async function main(opts = {}) {
   const store = process.env.REDIS_URL ? await redisStore(process.env.REDIS_URL) : memoryStore();
   console.log('[store]', store.kind);
   const hubs = new Map(); // rid -> Set<ws>
+  const mailer = opts.mailer || createMailer();
+  const accounts = createAccounts({
+    store, mailer, secret: SECRET, rid, newCode, cleanCode, okToken, tokenFor, limited, MAX_ROOMS, MAX_DEVICES,
+    cfg: { plansEnforced: process.env.PLANS_ENFORCED === '1', adminToken: process.env.ADMIN_TOKEN || '', feedbackTo: process.env.FEEDBACK_TO || '', contactEmail: process.env.CONTACT_EMAIL || '', durable: process.env.DURABLE_STORE === '1' && store.kind === 'redis' },
+    hooks: {
+      closeRoom: (r) => { for (const ws of hubs.get(r) || []) { try { ws.close(4002, 'deleted'); } catch (e) {} } hubs.delete(r); },
+      kick: (r, did) => { for (const ws of hubs.get(r) || []) if (ws.did === did) { try { ws.close(4001, 'revoked'); } catch (e) {} } },
+    },
+  });
+  setTimeout(() => accounts.purgeStale().catch(() => {}), 30e3).unref(); setInterval(() => accounts.purgeStale().catch(() => {}), 6 * 3600e3).unref();
+  console.log('[mail]', mailer.mode, process.env.PLANS_ENFORCED === '1' ? '[plans enforced]' : '[plans: all free]');
   const notify = (r, rev, except) => {
     const set = hubs.get(r); if (!set) return;
     const msg = JSON.stringify({ type: 'rev', rev });
@@ -159,6 +202,7 @@ async function main() {
     const r = str(body.rid, 40), did = str(body.did, 40);
     const tok = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || body.token;
     if (!/^[0-9a-f]{32}$/.test(r) || !/^[A-Za-z0-9_-]{6,40}$/.test(did) || !okToken(r, did, tok)) return null;
+    if (await store.kv.get('dead:' + r)) return { gone: true }; // 已被擁有者刪除的家庭：不可被舊裝置「復原」
     await store.ensure(r, Date.now()); // KV 遺失時，由持有有效權杖的裝置復原房間
     const meta = await store.meta(r);
     if (meta.revoked[did]) return null;
@@ -175,9 +219,15 @@ async function main() {
   async function api(req, res, url) {
     const ip = ipOf(req);
     if (req.method === 'GET' && url.pathname === '/api/ping') return send(res, 200, { ok: true, store: store.kind, t: Date.now() });
+    if (req.method === 'GET' && url.pathname === '/api/plans') { const r = await accounts.handle('/api/plans', {}, req, ip); return send(res, r.status, r.body); }
+    if (req.method === 'GET' && url.pathname === '/api/_outbox' && process.env.TEST_OUTBOX === '1' && mailer.mode === 'memory') return send(res, 200, { outbox: mailer.outbox });
     if (req.method !== 'POST') return send(res, 404, { error: 'not_found' });
     let body; try { body = await readBody(req); } catch (e) { return send(res, e.message === 'too_large' ? 413 : 400, { error: e.message }); }
 
+    if (!/^\/api\/(room|sync)/.test(url.pathname)) {
+      const r = await accounts.handle(url.pathname, body, req, ip);
+      if (r) return send(res, r.status, r.body);
+    }
     if (url.pathname === '/api/room/create') {
       if (limited('create:' + ip, Number(process.env.CREATE_LIMIT || 6), 3600e3)) return send(res, 429, { error: 'too_many' });
       if ((await store.count()) >= MAX_ROOMS) return send(res, 503, { error: 'full' });
@@ -191,9 +241,12 @@ async function main() {
       if (limited('joinfail:' + ip, 15, 15 * 60e3, false)) return send(res, 429, { error: 'locked' });
       const code = cleanCode(body.code);
       if (!code) { limited('joinfail:' + ip, 15, 15 * 60e3); return send(res, 400, { error: 'bad_code' }); }
-      const r = rid(code); await store.ensure(r, Date.now());
+      const r = rid(code);
+      if (await store.kv.get('dead:' + r)) return send(res, 410, { error: 'deleted' });
+      await store.ensure(r, Date.now());
       const meta = await store.meta(r);
       const known = body.did && okToken(r, str(body.did, 40), body.token) && !meta.revoked[body.did];
+      if (!known && meta.owner && meta.inviteOpen === false) return send(res, 403, { error: 'invite_closed' });
       if (!known && Object.keys(meta.devices).length >= MAX_DEVICES) return send(res, 403, { error: 'room_full' });
       const did = known ? body.did : crypto.randomBytes(9).toString('base64url');
       meta.devices[did] = { name: str(body.deviceName || '裝置', 20), joined: (meta.devices[did] && meta.devices[did].joined) || Date.now(), last: Date.now() };
@@ -201,6 +254,7 @@ async function main() {
       return send(res, 200, { code, rid: r, did, token: tokenFor(r, did) });
     }
     const a = await authed(req, body);
+    if (a && a.gone) return send(res, 410, { error: 'deleted' });
     if (!a) return send(res, 401, { error: 'unauthorized' });
     if (url.pathname === '/api/sync') {
       const since = Math.max(0, Number(body.since) || 0);
@@ -220,6 +274,7 @@ async function main() {
       }).catch((e) => ({ error: e.message }));
       if (out.error) return send(res, 400, out);
       if (out.accepted) notify(a.r, out.rev);
+      if (a.meta.owner) accounts.maybeBackup(a.r);
       return send(res, 200, out);
     }
     if (url.pathname === '/api/room/devices') {
@@ -228,6 +283,7 @@ async function main() {
     }
     if (url.pathname === '/api/room/remove-device') {
       const t = str(body.target, 40);
+      if (a.meta.owner && (a.meta.devices[a.did] || {}).acct !== a.meta.owner) return send(res, 403, { error: 'owner_only' }); // 有主人的家庭：只有主人的帳號可以移除裝置
       if (t && t !== a.did) { delete a.meta.devices[t]; a.meta.revoked[t] = Date.now(); await store.saveMeta(a.r, a.meta); for (const ws of hubs.get(a.r) || []) if (ws.did === t) ws.close(4001, 'revoked'); }
       return send(res, 200, { ok: true });
     }
@@ -268,7 +324,7 @@ async function main() {
     const url = new URL(req.url, 'http://x');
     if (url.pathname !== '/ws') return sock.destroy();
     const a = await authed(req, { rid: url.searchParams.get('rid'), did: url.searchParams.get('did'), token: url.searchParams.get('token') }).catch(() => null);
-    if (!a) { sock.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return sock.destroy(); }
+    if (!a || a.gone) { sock.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return sock.destroy(); }
     wss.handleUpgrade(req, sock, head, (ws) => {
       ws.r = a.r; ws.did = a.did; ws.alive = true;
       if (!hubs.has(a.r)) hubs.set(a.r, new Set());
@@ -283,7 +339,7 @@ async function main() {
 
   await new Promise((r) => server.listen(PORT, '0.0.0.0', r));
   console.log('[duck-ledger] listening on', PORT);
-  return { server, store };
+  return { server, store, mailer, accounts };
 }
 module.exports = { main, cleanCode, newCode, cleanEntry };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

@@ -52,7 +52,7 @@
   const LS = 'duck.ledger.v1';
   let S;
   try { S = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { S = null; }
-  S = Object.assign({ room: null, name: '', entries: {}, docs: {}, since: 0, dirty: {}, set: {}, welcomed: false }, S || {});
+  S = Object.assign({ room: null, acct: null, name: '', entries: {}, docs: {}, since: 0, dirty: {}, set: {}, welcomed: false }, S || {});
   S.set = Object.assign({ readback: true, auto: 3, cont: false, cmd: true, listen: true, vibrate: true, remind: true, remindAt: '21:00' }, S.set || {});
   let saveT = 0;
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }, 60); };
@@ -203,6 +203,7 @@ ${groups.length ? groups.map((g) => { const dt = new Date(g.d + 'T00:00:00'); re
     const dirty = Object.keys(S.dirty).length;
     return `<div class="ph"><h1>我的</h1><div class="status"><span class="dot ${ui.sync === 'ok' ? 'ok' : ui.sync === 'bad' ? 'bad' : 'warn'}${ui.sync === 'syncing' || ui.sync === 'wake' ? ' pulse' : ''}"></span>${st}${dirty ? `（${dirty} 筆待上傳）` : ''}</div></div><div class="page">
 <div class="card pad"><h3>我的稱呼</h3><div class="row"><input class="inp" id="myname" maxlength="10" placeholder="例如：老公、老婆" value="${esc(S.name)}"><button class="btn" data-act="savename">儲存</button></div><div class="hint">記錄會標上是誰記的。</div></div>
+${AC.meCard()}
 <div class="card pad" style="margin-top:10px"><h3>家庭房間（兩支手機共用同一本帳）</h3>
 ${r ? `<div class="hint" style="margin:0 0 6px">房間代碼（也可以手動輸入加入）</div><div class="codebox">${fmtCode(r.code)}</div>
 <div class="qr"><canvas id="qrc" width="200" height="200"></canvas></div>
@@ -223,7 +224,7 @@ ${F.meCards()}
 <div class="set"><span>確認時可說「對／取消」</span><button class="sw ${S.set.cmd ? 'on' : ''}" data-act="tog" data-k="cmd" aria-label="語音指令"></button></div>
 <div class="hint">語音辨識使用瀏覽器內建（Chrome／Safari），說「午餐一百二」「超市六百八十」「捷運四十」。說完會念一遍，3 秒後自動儲存；說「取消」不儲存；連續模式下說「復原」刪掉上一筆。</div></div>
 ${F.dataCard()}
-<div class="hint" style="text-align:center;padding-bottom:10px">小鴨家庭記帳本 v1</div></div>`;
+${AC.footer()}<div class="hint" style="text-align:center;padding-bottom:10px">小鴨家庭記帳本 v2</div></div>`;
   }
   function devHTML() {
     if (!ui.devices) return '<div class="hint">讀取中…</div>';
@@ -679,6 +680,7 @@ ${V.pending.map(rowH).join('')}
       const changes = chunk.map(rec).filter(Boolean).map((e) => (isDocId(e.id) ? { id: e.id, u: e.u, j: e.j, x: e.x ? 1 : undefined } : { id: e.id, d: e.d, t: e.t, c: e.c, n: e.n, a: e.a, by: e.by, u: e.u, rt: e.rt, dd: e.dd, x: e.x ? 1 : undefined }));
       let slowT = setTimeout(() => { ui.sync = 'wake'; if (ui.view === 'me') rerender(); }, 6000);
       let res; try { res = await post('/api/sync', { rid: r.rid, did: r.did, since: S.since, changes, v: 4, deviceName: S.name || '裝置' }); } finally { clearTimeout(slowT); }
+      if (res.status === 410) { AC.dropped('deleted'); return; }
       if (res.status === 401) { ui.sync = 'bad'; ui.syncMsg = '房間已失效，請重新加入'; rerender(); return; }
       if (res.status !== 200) throw new Error('http ' + res.status);
       const b = res.body;
@@ -730,10 +732,15 @@ ${V.pending.map(rowH).join('')}
       const m = { bad_code: '代碼不正確，請檢查是否輸入錯誤', locked: '嘗試次數過多，請 15 分鐘後再試', room_full: '這個房間裝置已滿', too_many: '建立太頻繁，請稍後再試', full: '伺服器房間已滿' }[res.body.error] || '失敗（' + res.status + '）';
       throw new Error(m);
     }
-    const b = res.body; S.room = { code: b.code, rid: b.rid, did: b.did, token: b.token }; S.since = 0; S.welcomed = true;
-    Object.keys(S.entries).concat(Object.keys(S.docs)).forEach((id) => { S.dirty[id] = 1; }); saveNow(); ui.devices = null; startSync(); render();
+    const b = res.body; adoptRoom(b); AC.afterJoin(b);
     return b;
   }
+  function adoptRoom(b) {
+    S.room = { code: b.code, rid: b.rid, did: b.did, token: b.token }; S.since = 0; S.welcomed = true;
+    Object.keys(S.entries).concat(Object.keys(S.docs)).forEach((id) => { S.dirty[id] = 1; }); saveNow(); ui.devices = null; startSync(); render();
+  }
+  function dropRoom() { S.room = null; S.since = 0; S.dirty = {}; saveNow(); if (ws) { ws.onclose = null; ws.close(); ws = null; } clearInterval(pollT); ui.sync = 'off'; ui.devices = null; render(); }
+  const deviceLabel = () => (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : '電腦') + (S.name ? '・' + S.name : '');
 
   /* ---------- 加入 / 建立 / 掃描 ---------- */
   function nameField() { return `<div class="lbl">你的稱呼（記錄會標上是誰記的）</div><input class="inp" id="wn" maxlength="10" placeholder="例如：老公、老婆" value="${esc(S.name)}">`; }
@@ -743,6 +750,7 @@ ${V.pending.map(rowH).join('')}
 <button class="btn big" data-act="wcreate" style="margin-top:14px">建立新房間（我先建立）</button>
 <button class="btn big alt" data-act="scan" style="margin-top:8px">掃描 QR 加入（另一半已建立）</button>
 <button class="btn big alt" data-act="joincode" style="margin-top:8px">輸入房間代碼加入</button>
+${AC.welcomeLink()}
 <button class="btn big alt" data-act="solo" style="margin-top:8px;background:none;color:#66728A;font-weight:500;height:38px;font-size:13px">先單機使用，晚點再說</button><div id="werr" class="hint" style="color:#C0301F;text-align:center"></div>`);
   }
   function joinConfirm(code, fromLink) {
@@ -839,7 +847,7 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
     const el = ev.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT') return;
     const a = el.dataset.act;
     switch (a) {
-      case 'tab': ui.view = el.dataset.v; ui.q = ''; ui.qOrder = null; FX.pageTransition(() => { render(); window.scrollTo(0, 0); }); if (ui.view === 'me') loadDevices(); break;
+      case 'tab': ui.view = el.dataset.v; ui.q = ''; ui.qOrder = null; FX.pageTransition(() => { render(); window.scrollTo(0, 0); }); if (ui.view === 'me') { loadDevices(); AC.onMe(); } break;
       case 'edit': editSheet(el.dataset.id); break;
       case 'close': closeSheet(); break;
       case 'type': if (V.active) { voiceCleanup(); } typeSheet(''); break;
@@ -878,7 +886,7 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
       case 'tpl-add': { const sg = RC.SUGGESTED.find((x) => x.key === el.dataset.key); if (sg) tplSheet({ n: sg.n, c: sg.c, f: sg.f, d: sg.d, m: sg.m, lead: sg.lead, src: sg.key }); break; }
       case 'tpl-on': { const t = templates().find((x) => x.id === el.dataset.id); if (t && RC.valid(t)) { const { id, ...rest } = t; rest.on = !t.on; if (rest.on && !rest.s) rest.s = todayStr(); putDoc(id, rest); render(); } break; }
       case 'cat': ui.view = 'records'; ui.q = CATS[+el.dataset.i].name; ui.qAll = false; render(); window.scrollTo(0, 0); break;
-      default: F.click(a, el, ev);
+      default: if (!AC.click(a, el, ev)) F.click(a, el, ev);
     }
   });
   document.addEventListener('change', (ev) => {
@@ -890,8 +898,9 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
   document.addEventListener('input', (ev) => { if (ev.target.id === 'q') { ui.q = ev.target.value; const pos = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); } });
   async function copyText(t) { try { await navigator.clipboard.writeText(t); } catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} ta.remove(); } }
 
+  const AC = window.DuckAccount({ S, ui, esc, openSheet, closeSheet, toast, live, save, saveNow, render: () => render(), rerender: () => rerender(), adoptRoom, dropRoom, deviceLabel });
   const F = window.DuckFeat({ S, ui, esc, money, todayStr, ymd, CATS, catIdx, catIcon, live, putDoc, delDoc, openSheet, closeSheet, toast, P, monthsList, mLabel, byTime, rowHTML, multiUser, pageHead, addEntries, undoToast, learned, save, saveNow, schedulePush, render: () => render(), rerender: () => rerender(), scanWith });
-  window.__duck.F = F;
+  window.__duck.F = F; window.__duck.AC = AC;
 
   /* ---------- 啟動 ---------- */
   render();
