@@ -116,7 +116,9 @@ function readBody(req, max = 1.5e6) {
   });
 }
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
-const isDoc = (id) => /^[rkq]_[A-Za-z0-9_-]{4,38}$/.test(id);
+const isDoc = (id) => /^[rkqbghs]_[A-Za-z0-9_-]{4,38}$/.test(id);
+// 各種同步設定檔要多新的 App 才看得懂：r/k=v2、q=v3、b(預算)/g(儲蓄目標)/h(存入)/s(分帳·設定·發票)=v4
+const DOC_MIN_V = { r: 2, k: 2, q: 3, b: 4, g: 4, h: 4, s: 4 };
 function cleanEntry(c) {
   if (!c || typeof c !== 'object') return null;
   const id = str(c.id, 40);
@@ -213,7 +215,7 @@ async function main() {
         }
         const rev = (await store.meta(a.r)).rev;
         let list = reset ? await store.since(a.r, 0) : rev > since ? await store.since(a.r, since) : [];
-        { const cv = Number(body.v) || 1; list = list.filter((e) => !isDoc(e.id) || cv >= (e.id[0] === 'q' ? 3 : 2)); } // 舊版 App 看不懂範本／規則／常用品項設定（q_ 要 v3）
+        { const cv = Number(body.v) || 1; list = list.filter((e) => !isDoc(e.id) || cv >= (DOC_MIN_V[e.id[0]] || 2)); } // 舊版 App 看不懂範本／規則／設定檔，不下發
         return { rev, changes: list, reset, accepted: result.accepted };
       }).catch((e) => ({ error: e.message }));
       if (out.error) return send(res, 400, out);

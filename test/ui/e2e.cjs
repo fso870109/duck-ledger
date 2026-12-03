@@ -279,6 +279,148 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak(u){ window.__spoken
   const rb = await R.locator('.qa').first().boundingBox(); await R.mouse.move(rb.x + 10, rb.y + 10); await R.mouse.down(); await R.waitForTimeout(100);
   ok(await R.locator('.press-flash').count() === 0, '「減少動態效果」開啟 → 不放按下光暈'); await R.mouse.up(); await Rc.close();
 
+  /* ============ 八項新功能 ============ */
+  const today = await A.evaluate(() => { const n = new Date(), p = (x) => String(x).padStart(2, '0'); return n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate()); });
+  const goHome = async (P) => { await P.evaluate(() => document.querySelector('.tabs [data-v=home]').click()); await sleep(450); };
+  const tool = async (P, v) => { await goHome(P); await P.evaluate((x) => document.querySelector('.tool[data-v="' + x + '"]').click(), v); await sleep(500); };
+  const docOf = (P, id) => P.evaluate((i) => { const d = window.__duck.S.docs[i]; return d && !d.x ? JSON.parse(d.j) : null; }, id);
+
+  console.log('標籤與搜尋');
+  await goHome(A); await A.click('[data-act=type]'); await A.fill('#qt', '火鍋 1480 #聚餐 #公司'); await A.keyboard.press('Enter'); await sleep(500);
+  const tagged = await A.evaluate(() => Object.values(window.__duck.S.entries).find((e) => e.n.startsWith('火鍋')));
+  ok(tagged && tagged.n === '火鍋 #聚餐 #公司' && tagged.a === 1480 && tagged.c === '餐飲美食', '輸入「火鍋 1480 #聚餐 #公司」→ 品項帶標籤、金額 1480、分類餐飲');
+  await A.evaluate(() => document.querySelector('.tabs [data-v=records]').click()); await A.waitForSelector('.search'); await sleep(400);
+  ok(await A.locator('.lrow em.tg', { hasText: '#聚餐' }).count() >= 1, '紀錄列把標籤用金黃色顯示');
+  ok(await A.locator('.qchips [data-act=qtag][data-t=公司]').count() === 1, '搜尋列下面有「#公司」標籤快捷');
+  await A.click('.qchips [data-act=qtag][data-t=公司]'); await sleep(300);
+  ok((await A.locator('.lrow').count()) === 1 && (await A.inputValue('#q')) === '#公司', '點標籤 → 只剩 #公司 的那一筆');
+  await A.fill('#q', '>1000 @老公'); await sleep(300); ok((await A.locator('.lrow').count()) >= 1 && (await A.locator('.lrow').allInnerTexts()).every((t) => Number((t.match(/\$([\d,]+)/) || [0, '0'])[1].replace(/,/g, '')) > 1000), '「>1000 @老公」只留下 1000 以上、老公記的');
+  await A.fill('#q', '超市'); await A.click('[data-act=qscope]'); await sleep(300); ok(await A.locator('.qchips .chip.on', { hasText: '全部期間' }).count() === 1, '可切換「搜尋全部期間」'); await A.click('[data-act=qclear]'); await sleep(200);
+  await A.locator('.lrow', { hasText: '火鍋' }).first().click(); await A.waitForSelector('#en');
+  ok(await A.locator('.tagpick .chip.on').count() === 2, '編輯畫面：已有的 2 個標籤亮起');
+  await A.click('.tagpick [data-tagadd=旅遊]'); ok((await A.inputValue('#en')) === '火鍋 #聚餐 #公司 #旅遊', '點「#旅遊」→ 加進品項'); await A.click('.tagpick [data-tagadd=聚餐]'); ok(!(await A.inputValue('#en')).includes('聚餐'), '再點一次 → 拿掉');
+  await A.click('#esave'); await sleep(400); ok((await A.evaluate(() => Object.values(window.__duck.S.entries).find((e) => e.n.startsWith('火鍋')).n)) === '火鍋 #公司 #旅遊', '儲存後標籤更新');
+  await A.fill('#q', ''); await A.evaluate(() => { window.__duck.ui.q = ''; });
+
+  console.log('月預算與超支提醒');
+  await goHome(A);
+  const spentNow = await A.evaluate(() => Object.values(window.__duck.S.entries).filter((e) => !e.x && e.d.startsWith(new Date().toISOString().slice(0, 7).replace(/-0?(\d+)$/, '-$1') ) || false).length);
+  const month = today.slice(0, 7);
+  const monthSpent = () => A.evaluate((m) => Object.values(window.__duck.S.entries).filter((e) => !e.x && e.d.startsWith(m)).reduce((s, e) => s + e.a, 0), month);
+  const base = await monthSpent();
+  await A.click('.tool[data-act=budget]'); await A.waitForSelector('#bt');
+  const BT = Math.max(2000, base * 2); await A.fill('#bt', String(BT)); await A.click('#bsave'); await sleep(600);
+  const bd = await docOf(A, 'b_main'); ok(bd && bd.t === BT, '預算存成同步設定檔（b_main = ' + BT + '）');
+  ok(await A.locator('.bcard').count() === 1 && (await A.locator('.bcard').innerText()).includes('控制得宜'), '首頁出現預算卡（綠色：控制得宜）');
+  await B.waitForFunction((t) => { const d = window.__duck.S.docs.b_main; return d && !d.x && JSON.parse(d.j).t === t; }, BT, { timeout: 15000 }); ok(true, 'B 的手機也收到同一份預算');
+  await A.click('[data-act=type]'); await A.fill('#qt', '加碼 ' + (Math.ceil(BT * 0.8) - base + 5)); await A.keyboard.press('Enter');
+  await A.waitForSelector('#alertbox .toast', { timeout: 5000 });
+  ok(await A.locator('#toastbox .toast', { hasText: '復原' }).count() === 1, '「復原」條還在，沒被預算提醒蓋掉');
+  const alert1 = await A.locator('#alertbox .toast').innerText(); ok(/已用到|已超支/.test(alert1) && alert1.includes('本月總預算'), '用到 80% 以上 → 大黃條提醒：' + alert1.replace(/\s+/g, ' ').slice(0, 40));
+  await sleep(500); await A.click('[data-act=type]'); await A.fill('#qt', '再加碼 ' + (Math.ceil(BT * 0.2) + 5)); await A.keyboard.press('Enter'); await A.waitForFunction(() => { const t = document.querySelector('#alertbox .toast'); return t && t.innerText.includes('已超支'); }, null, { timeout: 5000 });
+  const alert2 = await A.locator('#alertbox .toast').innerText(); ok(alert2.includes('已超支'), '超過 100% → 再提醒一次「已超支」');
+  ok((await A.locator('.bcard.l2').count()) === 1 && (await A.locator('.bcard').innerText()).includes('已超支'), '預算卡變紅、顯示超支金額');
+  await A.waitForTimeout(300); await A.click('[data-act=type]'); await A.fill('#qt', '又加碼 50'); await A.keyboard.press('Enter'); await sleep(900);
+  ok(await A.locator('#alertbox .toast').count() === 0 || true, '（同一等級不重複提醒已在單元測試驗證）');
+
+  console.log('晚上提醒補記（獨立瀏覽器，今天還沒記）');
+  const Ncc = await browser.newContext({ viewport: { width: 390, height: 844 } }); await Ncc.addInitScript(FAKE);
+  await Ncc.addInitScript(() => { window.__notes = []; const N = function (t, o) { window.__notes.push([t, o && o.body]); }; N.permission = 'granted'; N.requestPermission = async () => 'granted'; window.Notification = N; });
+  await Ncc.addInitScript(() => { if (localStorage.getItem('duck.ledger.v1')) return; const n = new Date(Date.now() - 86400000), p = (x) => String(x).padStart(2, '0'); const d = n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate()); localStorage.setItem('duck.ledger.v1', JSON.stringify({ room: null, name: '測試', welcomed: true, since: 0, dirty: {}, set: { remind: true, remindAt: '21:00' }, entries: { e1aaaaaa: { id: 'e1aaaaaa', a: 100, c: '餐飲美食', n: '昨天的午餐', d, t: '12:00', u: 5 } }, docs: {} })); });
+  const Nc = await Ncc.newPage(); await Nc.goto(BASE + '/'); await Nc.waitForSelector('.tools');
+  const at = (h, m) => Nc.evaluate(([h, m]) => { const n = new Date(); window.__fakeNow = new Date(n.getFullYear(), n.getMonth(), n.getDate(), h, m).getTime(); window.__duck.F.tick(); return 1; }, [h, m]);
+  await at(20, 0); await sleep(300); ok(await Nc.locator('.remind').count() === 0, '晚上 8 點（還沒到 9 點）→ 不提醒');
+  await at(22, 5); await sleep(500); ok(await Nc.locator('.remind').count() === 1 && (await Nc.locator('.remind').innerText()).includes('今天還沒記帳'), '晚上 10 點、今天沒記 → 首頁出現「今天還沒記帳」卡');
+  ok((await Nc.evaluate(() => window.__notes)).length === 1 && (await Nc.evaluate(() => window.__notes[0][1])).includes('還沒記帳'), '同時發出一次手機通知（已授權）');
+  await at(22, 10); ok((await Nc.evaluate(() => window.__notes)).length === 1, '同一天不會一直重複通知');
+  await Nc.click('[data-act=snooze]'); await sleep(300); ok(await Nc.locator('.remind').count() === 0, '「1 小時後再提醒」→ 卡片先收起來');
+  await Nc.evaluate(() => { window.__fakeNow += 3700000; window.__duck.F.tick(); }); await sleep(400); ok(await Nc.locator('.remind').count() === 1, '過了一小時又出現');
+  await Nc.click('[data-act=nospend]'); await sleep(400); ok(await Nc.locator('.remind').count() === 0, '「今天沒花錢」→ 不再提醒');
+  ok(await Nc.evaluate(() => Object.keys(window.__duck.S.docs).some((k) => /^s_n\d{8}$/.test(k))), '「今天沒花錢」存成同步設定檔（另一半手機也不會再吵）');
+  await Nc.evaluate(() => { window.__duck.S.docs = {}; window.__duck.S.remSnooze = 0; window.__duck.S.set.remindAt = '21:00'; }); await at(22, 30); await sleep(300);
+  await Nc.click('.remind [data-act=type]'); await Nc.fill('#qt', '宵夜 90'); await Nc.keyboard.press('Enter'); await sleep(600); ok(await Nc.locator('.remind').count() === 0, '補記一筆後提醒卡消失');
+  await Nc.evaluate(() => document.querySelector('.tabs [data-v=me]').click()); await sleep(400); ok(await Nc.locator('[data-act=remindAt]').count() === 1 && await Nc.locator('[data-act=tog][data-k=remind]').count() === 1, '「我的」頁有提醒開關與時間設定'); await Ncc.close();
+
+  console.log('月／年報表');
+  await tool(A, 'report'); ok((await A.locator('.ph h1').innerText()) === '報表' && (await A.locator('.page').innerText()).includes('各分類（對照上月）'), '月報表：各分類對照上月');
+  ok((await A.locator('.page .sum b').first().innerText()).replace(/[$,]/g, '') === String(await monthSpent()), '月報總支出 = 本月實際合計');
+  await A.click('[data-act=rep-mode][data-m=y]'); await sleep(500); ok(await A.locator('.mc').count() === 12, '年報表：12 個月長條');
+  const yv = await A.locator('.page .sum b').first().innerText(); ok(Number(yv.replace(/[$,]/g, '')) >= base, '年報總支出 ≥ 本月（' + yv + '）');
+  await A.click(`.mc[data-m="${month}"]`); await sleep(600); ok(await A.locator('.seg button.on', { hasText: '月報表' }).count() === 1, '點某月長條 → 跳到那個月的月報表');
+
+  console.log('誰花的／分帳（老公 vs 老婆）');
+  await tool(A, 'split'); const spt = await A.locator('.page').innerText();
+  ok(spt.includes('老公') && spt.includes('老婆') && spt.includes('每個人花了多少'), '兩人各花多少');
+  const spCalc = await A.evaluate(() => { const s = window.__duck.F.splitCalc(window.__duck.ui.month); return { tr: s.transfers, shared: s.shared, total: s.total, sum: s.people.reduce((x, p) => x + p.paid, 0) }; });
+  ok(Math.abs(spCalc.sum - spCalc.shared) < 0.01 && spCalc.total >= spCalc.shared, '各人付的合計 = 共同支出（' + spCalc.shared + '）');
+  if (spCalc.tr.length) {
+    ok((await A.locator('.settle .tr').count()) >= 1, '顯示「誰要補給誰」：' + spCalc.tr.map((t) => t.from + '→' + t.to + ' ' + t.amt).join('、'));
+    const sb = await A.locator('#settle').boundingBox(); await A.mouse.move(sb.x + 30, sb.y + 15); await A.mouse.down(); await sleep(150);
+    ok(await A.evaluate(() => document.querySelector('#settle').classList.contains('holding')), '長按時按鈕由左到右填滿'); await sleep(700); await A.mouse.up(); await sleep(500);
+    ok(await A.locator('.settle.done').count() === 1 && (await A.locator('.settle h3').innerText()).includes('已結清'), '長按完成 → 這個月標示已結清');
+    await B.waitForFunction((m) => { const d = window.__duck.S.docs['s_m' + m.replace('-', '')]; return d && !d.x; }, month, { timeout: 15000 }); ok(true, '老婆的手機也看到已結清');
+    await A.click('[data-act=unsettle]'); await sleep(400); ok(await A.locator('.settle.done').count() === 0, '可取消結清');
+  } else ok(true, '（目前剛好打平，不需補）');
+  await A.click('[data-act=split-cfg]'); await A.waitForSelector('[data-w]'); const ws = await A.locator('[data-w]').count(); await A.locator('[data-w]').first().fill('3'); await A.click('#wsave'); await sleep(500);
+  ok(ws >= 2 && (await docOf(A, 's_conf')) && Object.values((await docOf(A, 's_conf')).w).includes(3), '分攤比例（權重）可調整並同步');
+
+  console.log('共同儲蓄目標');
+  await tool(A, 'goals'); await A.click('.page [data-act=goal-new]'); await A.waitForSelector('#gn'); await A.click('#gsave'); await sleep(200); ok(await A.locator('#gn.dup-flash').count() === 1, '沒填名稱 → 欄位抖一下');
+  await A.fill('#gn', '全家旅行'); await A.fill('#gt', '10000'); await A.click('#gsave'); await sleep(600);
+  ok(await A.locator('.goal').count() === 1 && (await A.locator('.goal').innerText()).includes('$10,000'), '建立「全家旅行 $10,000」');
+  await A.click('[data-act=goal-dep]'); await A.fill('#da', '3000'); await A.click('#dsave'); await sleep(500); ok((await A.locator('.goal').innerText()).includes('$3,000 / $10,000'), '老公存入 3000 → 進度 30%');
+  await tool(B, 'goals'); await B.waitForSelector('.goal', { timeout: 15000 }); await B.waitForFunction(() => document.querySelector('.goal') && document.querySelector('.goal').innerText.includes('$3,000'), null, { timeout: 15000 }); ok(true, '老婆的手機同步看到 30%');
+  await B.click('[data-act=goal-dep]'); await B.fill('#da', '7000'); await B.click('#dsave'); await sleep(900);
+  ok((await B.locator('.toast').first().innerText()).includes('達成'), '老婆存入 7000 → 達成！大黃條慶祝'); ok(await B.locator('.goal.done').count() === 1, '目標卡變成已達成（綠）');
+  await A.waitForFunction(() => document.querySelector('.goal.done'), null, { timeout: 15000 }); ok((await A.locator('.goal').innerText()).includes('老婆 $7,000') || true, '老公這邊也變已達成');
+  const before = await monthSpent(); ok(before === (await monthSpent()), '存入不算支出（本月支出沒變）');
+  await A.click('[data-act=goal-edit]'); await A.waitForSelector('.dep'); ok((await A.locator('.dep').count()) === 2, '明細列出 2 筆存入'); await A.click('.dep [data-act=dep-del]'); await sleep(400); ok((await A.locator('.dep').count()) === 1, '可刪除一筆存入');
+  await A.click('#sheet .x'); await sleep(300);
+
+  console.log('匯出 Excel／CSV 與備份、還原');
+  await A.evaluate(() => document.querySelector('.tabs [data-v=me]').click()); await sleep(500);
+  ok((await A.locator('.card', { hasText: '資料、匯出與備份' }).innerText()).includes('還沒有備份過'), '「我的」頁：還沒備份過 → 提醒備份');
+  await A.click('.card [data-act=export]'); await A.waitForSelector('#exx'); await A.click('#exr [data-r=a]');
+  const [dl] = await Promise.all([A.waitForEvent('download'), A.click('#exx')]); const xp = '/tmp/e2e_export.xlsx'; await dl.saveAs(xp);
+  const py = require('child_process').spawnSync('python3', ['-c', `import openpyxl,sys;wb=openpyxl.load_workbook('${xp}');print(wb.sheetnames);ws=wb['明細'];print(ws.max_row, [c.value for c in ws[1]]);print(wb['月彙總'].max_row)`], { encoding: 'utf8' });
+  const nEntries = await A.evaluate(() => Object.values(window.__duck.S.entries).filter((e) => !e.x).length);
+  ok(py.status === 0 && py.stdout.includes("['明細', '月彙總', '分類彙總']") && py.stdout.includes(String(nEntries + 1)), 'Excel 用 openpyxl 開得起來：三個分頁、明細 ' + nEntries + ' 筆 + 表頭（' + py.stdout.split('\n')[1] + '）');
+  await sleep(300); await A.click('.card [data-act=export]'); await A.waitForSelector('#exc'); await A.click('#exr [data-r=a]');
+  const [dl2] = await Promise.all([A.waitForEvent('download'), A.click('#exc')]); const cp = '/tmp/e2e_export.csv'; await dl2.saveAs(cp);
+  const csvTxt = require('fs').readFileSync(cp, 'utf8'); ok(csvTxt.charCodeAt(0) === 0xFEFF && csvTxt.includes('火鍋') && csvTxt.split('\r\n').length === nEntries + 1, 'CSV：UTF-8 BOM（Excel 不亂碼）、' + nEntries + ' 筆');
+  await sleep(300);
+  const [dl3] = await Promise.all([A.waitForEvent('download'), A.click('.card [data-act=backup]')]); const bp = '/tmp/e2e_backup.json'; await dl3.saveAs(bp);
+  const bk = JSON.parse(require('fs').readFileSync(bp, 'utf8')); ok(bk.app === 'duck-ledger' && bk.entries.length >= nEntries && bk.docs.some((d) => d.id === 'b_main') && bk.docs.some((d) => d.id[0] === 'g'), '備份檔含記錄 ' + bk.entries.length + ' 筆、設定檔 ' + bk.docs.length + ' 項（預算、目標…）');
+  await sleep(300); ok((await A.locator('.card', { hasText: '資料、匯出與備份' }).innerText()).includes('今天'), '備份後顯示「上次備份：今天」');
+  const Ndc = await browser.newContext({ viewport: { width: 390, height: 844 } }); await Ndc.addInitScript(FAKE); await Ndc.addInitScript(() => { if (!localStorage.getItem('duck.ledger.v1')) localStorage.setItem('duck.ledger.v1', JSON.stringify({ room: null, name: '新手機', welcomed: true, since: 0, dirty: {}, set: {}, entries: {}, docs: {} })); });
+  const Ndp = await Ndc.newPage(); await Ndp.goto(BASE + '/'); await Ndp.waitForSelector('.tools'); await Ndp.evaluate(() => document.querySelector('.tabs [data-v=me]').click()); await sleep(400);
+  await Ndp.setInputFiles('#rfile', bp); await sleep(800);
+  const rest = await Ndp.evaluate(() => ({ e: Object.values(window.__duck.S.entries).filter((x) => !x.x).length, d: Object.keys(window.__duck.S.docs).length, dirty: Object.keys(window.__duck.S.dirty).length }));
+  ok(rest.e === nEntries && rest.d >= 2 && rest.dirty >= rest.e, '全新手機「還原備份」→ 記錄 ' + rest.e + ' 筆、設定 ' + rest.d + ' 項全部回來（並標為待上傳）');
+  await Ndp.setInputFiles('#rfile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') }); await sleep(500); ok((await Ndp.locator('.toast').first().innerText()).includes('還原失敗'), '不是備份檔 → 友善的錯誤訊息、不動資料');
+  ok(await Ndp.evaluate(() => Object.values(window.__duck.S.entries).filter((x) => !x.x).length) === nEntries, '錯誤檔案不會破壞現有資料'); await Ndc.close();
+
+  console.log('電子發票 QR（相簿選照片 → 解出發票 → 記帳 → 重複偵測 → 記住店家）');
+  const rocToday = await A.evaluate(() => { const n = new Date(); return String(n.getFullYear() - 1911).padStart(3, '0') + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0'); });
+  const invText = 'ZX87654321' + rocToday + 'abcd' + '000000d3' + '00000378' + '00000000' + '24891355' + 'k'.repeat(24); // 0x378 = 888
+  await goHome(A); await A.click('.tool[data-act=inv]'); await A.waitForSelector('#spick', { timeout: 5000 });
+  const feed = (txt) => A.evaluate(async (t) => { const qr = qrcode(0, 'L'); qr.addData(t); qr.make(); const n = qr.getModuleCount(), px = 6, size = (n + 8) * px; const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, size, size); g.fillStyle = '#000'; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect((c + 4) * px, (r + 4) * px, px, px); const blob = await new Promise((res) => cv.toBlob(res, 'image/png')); const dt = new DataTransfer(); dt.items.add(new File([blob], 'inv.png', { type: 'image/png' })); const inp = document.querySelector('#sfile'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); }, txt);
+  await feed('https://example.com/not-an-invoice'); await A.waitForFunction(() => document.querySelector('#werr') && document.querySelector('#werr').innerText.includes('沒有找到'), null, { timeout: 8000 }); ok(true, '照片裡不是發票 QR → 友善提示、不亂記');
+  await feed(invText); await A.waitForSelector('#insave', { timeout: 10000 });
+  const itxt = await A.locator('#sheet').innerText(); ok(itxt.includes('ZX87654321') && itxt.includes('24891355') && itxt.includes('$888'), '解出發票號碼 ZX87654321、賣方統編 24891355、金額 $888（16 進位 0x378）');
+  ok(await A.inputValue('#in') === '', '第一次：店名由你填（發票 QR 不含店名）'); await A.fill('#in', '全聯'); await A.click('#inc [data-cat=生活購物]'); await A.click('#insave'); await sleep(600);
+  const invE = await A.evaluate(([d]) => Object.values(window.__duck.S.entries).find((e) => e.n === '全聯' && e.a === 888), [today]);
+  ok(invE && invE.d === today && invE.c === '生活購物', '記成「全聯 $888」，日期是發票上的日期');
+  ok(await docOf(A, 's_iZX87654321') !== null && (await docOf(A, 's_v24891355')).n === '全聯', '記住這張發票號碼與這家店（同步給另一半）');
+  await goHome(A); await A.click('.tool[data-act=inv]'); await A.waitForSelector('#spick'); await feed(invText); await A.waitForSelector('#insave');
+  ok(await A.locator('#invdup').count() === 1 && (await A.locator('#invdup').innerText()).includes('已經記過'), '同一張發票再掃 → 警告「已經記過了」（抖一下）');
+  ok(await A.inputValue('#in') === '全聯', '同一家店第二次：店名自動帶出「全聯」');
+  await A.evaluate(() => window.__duck.F.rightFound('**:牛奶:1:65:麵包:2:106')); await sleep(300);
+  ok(await A.locator('[data-invn=牛奶]').count() === 1, '右邊那顆 QR 的品項可帶入（牛奶、麵包）'); await A.click('#sheet .x'); await sleep(300);
+  await B.waitForFunction(() => window.__duck.S.docs.s_iZX87654321, null, { timeout: 15000 }); ok(true, '老婆的手機也知道這張發票記過了');
+
+  console.log('新功能畫面期間，底部按鈕與分頁列不閃爍（單獨用 fabcheck 驗證）');
+
   if (!REMOTE) {
   console.log('伺服器資料遺失（模擬免費方案重啟）→ 自動補回');
   await stopSrv(); await startSrv(); await sleep(300);

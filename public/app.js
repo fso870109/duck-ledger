@@ -53,14 +53,14 @@
   let S;
   try { S = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { S = null; }
   S = Object.assign({ room: null, name: '', entries: {}, docs: {}, since: 0, dirty: {}, set: {}, welcomed: false }, S || {});
-  S.set = Object.assign({ readback: true, auto: 3, cont: false, cmd: true, listen: true, vibrate: true }, S.set || {});
+  S.set = Object.assign({ readback: true, auto: 3, cont: false, cmd: true, listen: true, vibrate: true, remind: true, remindAt: '21:00' }, S.set || {});
   let saveT = 0;
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }, 60); };
   const saveNow = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
   const ui = { view: 'home', month: todayStr().slice(0, 7), q: '', sync: 'off', syncMsg: '', devices: null };
   window.__duck = { S, ui }; // 測試用
 
-  const isDocId = (id) => /^[rkq]_/.test(id);
+  const isDocId = (id) => /^[rkqbghs]_/.test(id);
   const templates = () => Object.values(S.docs).filter((d) => d.id[0] === 'r' && !d.x).map((d) => { try { return Object.assign(JSON.parse(d.j), { id: d.id }); } catch (e) { return null; } }).filter(Boolean);
   const learned = () => Object.values(S.docs).filter((d) => d.id[0] === 'k' && !d.x).map((d) => { try { return Object.assign(JSON.parse(d.j), { id: d.id }); } catch (e) { return null; } }).filter((x) => x && x.w && x.c);
   const popts = () => ({ today: todayStr(), learned: learned() });
@@ -69,7 +69,7 @@
   const hash36 = (str) => { let h = 5381; for (const ch of String(str).toLowerCase()) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
   // 使用者改了某個品項的分類 → 記住（同步給整個房間）。改回內建規則的結果就把記憶刪掉。
   function learnCategory(note, cat) {
-    const w = String(note || '').trim().slice(0, 16); if (!w || w === '其他') return;
+    const w = P.baseName(note).slice(0, 16); if (!w || w === '其他') return;
     const id = 'k_' + hash36(w);
     if (P.categorize(w) === cat) { if (S.docs[id] && !S.docs[id].x) delDoc(id); return; }
     putDoc(id, { w, c: cat });
@@ -107,7 +107,7 @@
   const rowHTML = (e, last, showBy) => {
     const c = CATS[catIdx(e.c)];
     const by = showBy && e.by ? ' · ' + esc(e.by) : '';
-    return `<button class="lrow${FX.hasFlash(e.id) ? ' remote-flash' : ''}" data-act="edit" data-id="${e.id}"><span class="abs ic">${catIcon(c, 'rec', 36)}</span><span class="abs t1">${esc(e.n || e.c)}</span><span class="abs t2">${e.d.slice(5).replace('-', '/')} ${e.t}${by}</span><span class="abs am">- ${money(e.a)}</span>${last ? '' : '<span class="abs dv"></span>'}</button>`;
+    return `<button class="lrow${FX.hasFlash(e.id) ? ' remote-flash' : ''}" data-act="edit" data-id="${e.id}"><span class="abs ic">${catIcon(c, 'rec', 36)}</span><span class="abs t1">${F.tagify(e.n || e.c)}</span><span class="abs t2">${e.d.slice(5).replace('-', '/')} ${e.t}${by}</span><span class="abs am">- ${money(e.a)}</span>${last ? '' : '<span class="abs dv"></span>'}</button>`;
   };
   const multiUser = () => !!(ui.devices && ui.devices.length > 1) || new Set(live().map((e) => e.by).filter(Boolean)).size > 1;
 
@@ -132,6 +132,7 @@ ${v.change === null ? `<text x="72" y="360" font-size="28" font-weight="500" fil
 <div class="body">
 ${dueCardHTML()}
 ${quickHTML()}
+${F.homeExtra()}
 <div class="card rank">
 <span class="abs" style="left:10px;top:9px">${img('trophy', 30, '獎盃')}</span><span class="abs ttl">支出排行榜</span>
 <div class="abs sel">${mLabel(ui.month)}<i>▼</i><select data-act="month" aria-label="選擇月份">${optionsM}</select></div>
@@ -212,6 +213,7 @@ ${r ? `<div class="hint" style="margin:0 0 6px">房間代碼（也可以手動�
 ${r ? `<div class="row wrap" style="margin-top:12px"><button class="btn alt" data-act="scan">掃描他人的 QR</button><button class="btn alt" data-act="joincode">輸入其他代碼</button><button class="btn danger" data-act="leave">離開房間</button></div>` : ''}
 </div>
 <div class="card pad" style="margin-top:10px"><h3>固定支出與提醒</h3><div class="hint" style="margin:0 0 8px">房貸、水電、稅費、保險…設定一次，到期前在首頁提醒，一鍵「已繳」記帳。${dueItems().length ? `<b style="color:#C0301F">目前 ${dueItems().length} 項待繳</b>` : ''}</div><div class="row wrap"><button class="btn" data-act="tab" data-v="fixed">固定支出</button><button class="btn alt" data-act="cats">分類說明與學習記憶</button></div></div>
+${F.meCards()}
 <div class="card pad" style="margin-top:10px"><h3>語音記帳設定</h3>
 <div class="set"><span>開啟即聽（從桌面圖示打開就直接開始說）</span><button class="sw ${S.set.listen ? 'on' : ''}" data-act="tog" data-k="listen" aria-label="開啟即聽"></button></div>
 <div class="set"><span>震動回饋（點常用品項、存檔時）</span><button class="sw ${S.set.vibrate ? 'on' : ''}" data-act="tog" data-k="vibrate" aria-label="震動回饋"></button></div>
@@ -220,7 +222,7 @@ ${r ? `<div class="row wrap" style="margin-top:12px"><button class="btn alt" dat
 <div class="set"><span>連續聆聽（存完繼續聽）</span><button class="sw ${S.set.cont ? 'on' : ''}" data-act="tog" data-k="cont" aria-label="連續"></button></div>
 <div class="set"><span>確認時可說「對／取消」</span><button class="sw ${S.set.cmd ? 'on' : ''}" data-act="tog" data-k="cmd" aria-label="語音指令"></button></div>
 <div class="hint">語音辨識使用瀏覽器內建（Chrome／Safari），說「午餐一百二」「超市六百八十」「捷運四十」。說完會念一遍，3 秒後自動儲存；說「取消」不儲存；連續模式下說「復原」刪掉上一筆。</div></div>
-<div class="card pad" style="margin:10px 0"><h3>資料</h3><div class="row wrap"><button class="btn alt" data-act="csv">匯出 CSV</button></div><div class="hint">只記支出；資料存在你的房間與這支手機，與其他系統（進銷存、拍賣場）完全分開。共 ${live().length} 筆。</div></div>
+${F.dataCard()}
 <div class="hint" style="text-align:center;padding-bottom:10px">小鴨家庭記帳本 v1</div></div>`;
   }
   function devHTML() {
@@ -314,13 +316,13 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
     const f = $('#fabs'), n = $('#tabs');
     if (!f.firstChild) f.innerHTML = FABS_HTML;
     if (!n.firstChild) n.innerHTML = TABS.map(([k, t, ic]) => TAB_ICON(k, t, ic)).join('');
-    [...n.children].forEach((b) => b.classList.toggle('on', ui.view === b.dataset.v || (b.dataset.v === 'me' && ui.view === 'fixed')));
+    [...n.children].forEach((b) => b.classList.toggle('on', ui.view === b.dataset.v || (b.dataset.v === (ui.view === 'fixed' ? 'me' : F.subviews[ui.view]))));
   }
   function render() {
     const app = $('#app');
-    const body = { home: homeHTML, rank: rankHTML, records: recordsHTML, me: meHTML, fixed: fixedHTML }[ui.view]();
+    const body = Object.assign({ home: homeHTML, rank: rankHTML, records: F.records, me: meHTML, fixed: fixedHTML }, F.views)[ui.view]();
     app.innerHTML = body;
-    updateChrome();
+    updateChrome(); F.afterRender();
     if (ui.view === 'me' && S.room) drawQR($('#qrc'), inviteLink());
   }
   FX.onFlashExpire = () => rerender();
@@ -353,13 +355,13 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
   function addEntries(items, source) {
     const now = new Date(); const ids = [];
     items.forEach((it, k) => {
-      const e = { id: uid() + k, d: it.date || todayStr(), t: it.time || hm(now), c: it.category || P.categorize(it.note), n: String(it.note || '').slice(0, 40), a: Number(it.amount), by: S.name || '', u: Date.now() + k };
+      const e = { id: uid() + k, d: it.date || todayStr(), t: it.time || hm(now), c: it.category || P.categorize(P.baseName(it.note), learned()), n: String(it.note || '').slice(0, 40), a: Number(it.amount), by: S.name || '', u: Date.now() + k };
       if (it.rt) { e.rt = it.rt; e.dd = it.dd; }
       S.entries[e.id] = e; S.dirty[e.id] = 1; ids.push(e.id);
     });
-    save(); schedulePush(); rerender(); return ids;
+    save(); schedulePush(); rerender(); F.afterSave(ids); return ids;
   }
-  function putEntry(e) { e.u = Math.max(Date.now(), (S.entries[e.id] && S.entries[e.id].u + 1) || 0); S.entries[e.id] = e; S.dirty[e.id] = 1; save(); schedulePush(); rerender(); }
+  function putEntry(e) { e.u = Math.max(Date.now(), (S.entries[e.id] && S.entries[e.id].u + 1) || 0); S.entries[e.id] = e; S.dirty[e.id] = 1; save(); schedulePush(); rerender(); F.afterSave([e.id]); }
   function delEntries(ids) { ids.forEach((id) => { const e = S.entries[id]; if (!e) return; S.entries[id] = Object.assign({}, e, { x: 1, u: Math.max(Date.now(), e.u + 1) }); S.dirty[id] = 1; }); save(); schedulePush(); rerender(); }
   const undoToast = (ids, msg) => toast(msg, '復原', () => delEntries(ids), 8000);
   const summary = (items) => items.map((i) => `${i.note} ${money(i.amount)}`).join('、');
@@ -374,8 +376,8 @@ ${ls.length ? ls.map((l) => `<div class="dev"><div>「${esc(l.w)}」→ ${esc(l.
   function quickItems() {
     const st = {};
     live().filter((e) => !e.rt && e.n && e.n !== '其他').sort((a, b) => (a.d + a.t + a.u < b.d + b.t + b.u ? -1 : 1)).forEach((e) => {
-      const k = qkey(e.n); const o = st[k] || (st[k] = { k, n: e.n, cnt: 0, amts: [] });
-      o.cnt++; o.n = e.n; o.c = e.c; o.last = e.a; o.at = e.d + e.t + e.u; o.amts.push(e.a);
+      const bn = P.baseName(e.n) || e.n; const k = qkey(bn); const o = st[k] || (st[k] = { k, n: bn, cnt: 0, amts: [] });
+      o.cnt++; o.n = bn; o.c = e.c; o.last = e.a; o.at = e.d + e.t + e.u; o.amts.push(e.a);
     });
     const qd = qdocs();
     const all = Object.values(st).map((o) => {
@@ -453,7 +455,7 @@ ${it.starter ? '' : `<div class="row" style="margin-top:8px"><button class="btn 
   function typeSheet(prefill) {
     openSheet(`<h2>記一筆<button class="x" data-act="close">✕</button></h2>
 <input class="inp" id="qt" placeholder="例如：午餐 120、捷運40、昨天超市六百八" autocomplete="off" enterkeyhint="done" value="${esc(prefill || '')}">
-<div id="qpv"></div>
+${F.tagChips('#qt')}<div id="qpv"></div>
 <div class="hint">可一次輸入多筆：「早餐50 咖啡85」。分類會自動判斷，記完可改。${window.SpeechRecognition || window.webkitSpeechRecognition ? '' : '<br>此瀏覽器不支援語音辨識：請用鍵盤上的 🎤 聽寫。'}</div>
 <div class="row" style="margin-top:12px"><button class="btn alt" data-act="close">取消</button><div class="sp"></div><button class="btn" id="qgo" style="min-width:120px">記下來</button></div>`);
     const inp = $('#qt'), pv = $('#qpv');
@@ -473,20 +475,20 @@ ${it.starter ? '' : `<div class="row" style="margin-top:8px"><button class="btn 
       const ids = addEntries(r.items.map((i) => Object.assign({}, i))); closeSheet(); undoToast(ids, '已記：' + summary(r.items));
     };
     inp.addEventListener('input', upd); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); $('#qgo').onclick = go;
-    upd(); setTimeout(() => inp.focus(), 250);
+    upd(); F.markTags('#qt'); inp.addEventListener('input', () => F.markTags('#qt')); setTimeout(() => inp.focus(), 250);
   }
 
   /* ---------- 編輯 / 刪除 ---------- */
   function editSheet(id) {
     const e = S.entries[id]; if (!e || e.x) return;
     openSheet(`<h2>編輯記錄<button class="x" data-act="close">✕</button></h2>
-<div class="lbl">品項</div><input class="inp" id="en" value="${esc(e.n)}" maxlength="40">
+<div class="lbl">品項（可加 #標籤）</div><input class="inp" id="en" value="${esc(e.n)}" maxlength="40">${F.tagChips('#en')}
 <div class="lbl">金額</div><input class="inp" id="ea" inputmode="decimal" value="${e.a}">
 <div class="lbl">分類</div><div class="chips" id="ec">${CATS.map((c) => `<button class="chip ${c.name === e.c ? 'on' : ''}" data-cat="${c.name}">${c.name}</button>`).join('')}</div>
 <div class="row" style="margin-top:6px"><div class="sp"><div class="lbl">日期</div><input class="inp" id="ed" type="date" value="${e.d}"></div><div class="sp"><div class="lbl">時間</div><input class="inp" id="et" type="time" value="${e.t}"></div></div>
 ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
 <div class="row" style="margin-top:14px"><button class="btn danger" id="edel">刪除</button><div class="sp"></div><button class="btn" id="esave" style="min-width:120px">儲存</button></div>`);
-    let cat = e.c;
+    let cat = e.c; F.markTags('#en'); $('#en').addEventListener('input', () => F.markTags('#en'));
     $('#ec').onclick = (ev) => { const b = ev.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; [...$('#ec').children].forEach((x) => x.classList.toggle('on', x === b)); };
     $('#esave').onclick = () => {
       const a = parseFloat($('#ea').value);
@@ -676,7 +678,7 @@ ${V.pending.map(rowH).join('')}
       const sent = {}; chunk.forEach((id) => { sent[id] = rec(id) && rec(id).u; });
       const changes = chunk.map(rec).filter(Boolean).map((e) => (isDocId(e.id) ? { id: e.id, u: e.u, j: e.j, x: e.x ? 1 : undefined } : { id: e.id, d: e.d, t: e.t, c: e.c, n: e.n, a: e.a, by: e.by, u: e.u, rt: e.rt, dd: e.dd, x: e.x ? 1 : undefined }));
       let slowT = setTimeout(() => { ui.sync = 'wake'; if (ui.view === 'me') rerender(); }, 6000);
-      let res; try { res = await post('/api/sync', { rid: r.rid, did: r.did, since: S.since, changes, v: 3, deviceName: S.name || '裝置' }); } finally { clearTimeout(slowT); }
+      let res; try { res = await post('/api/sync', { rid: r.rid, did: r.did, since: S.since, changes, v: 4, deviceName: S.name || '裝置' }); } finally { clearTimeout(slowT); }
       if (res.status === 401) { ui.sync = 'bad'; ui.syncMsg = '房間已失效，請重新加入'; rerender(); return; }
       if (res.status !== 200) throw new Error('http ' + res.status);
       const b = res.body;
@@ -696,7 +698,7 @@ ${V.pending.map(rowH).join('')}
         S.entries[c.id] = e; if (!(S.dirty[c.id] && cur && cur.u === c.u)) delete S.dirty[c.id];
       });
       if (Object.keys(S.dirty).length) again = true;
-      saveNow(); backoff = 0; ui.sync = 'ok'; ui.syncMsg = ''; rerender();
+      saveNow(); backoff = 0; ui.sync = 'ok'; ui.syncMsg = ''; rerender(); F.afterSync();
     } catch (e) {
       ui.sync = 'off'; backoff = Math.min(60000, (backoff || 2000) * 2); setTimeout(sync, backoff); rerender();
     } finally { syncing = false; if (again) setTimeout(sync, 80); }
@@ -767,7 +769,42 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
     openSheet(`<h2>掃描房間 QR<button class="x" data-act="close">✕</button></h2><video class="scanv" id="sv" playsinline muted></video><div id="werr" class="hint" style="text-align:center">把另一支手機「我的」頁的 QR 對準框框</div><div class="row" style="margin-top:10px"><button class="btn alt" data-act="joincode">改輸入代碼</button><div class="sp"></div><button class="btn alt" data-act="close">取消</button></div>`, () => { if (scanStop) scanStop(); });
     runScan();
   }
-  async function runScan() {
+  // 通用掃描：title/hint 顯示在畫面上；handler(text) 回傳 true 代表這顆碼用掉了（會關掉相機）。opts.photo = 可從相簿選照片
+  async function decodeImage(file) {
+    let bmp; try { bmp = await createImageBitmap(file); } catch (e) { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); }); }
+    const W0 = bmp.width, H0 = bmp.height, out = [];
+    const cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+    let det = null; if ('BarcodeDetector' in window) { try { det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { det = null; } }
+    if (typeof jsQR !== 'function') await loadScript('/jsqr.js');
+    for (const maxW of [1000, 640, 1600]) {
+      const sc = Math.min(1, maxW / W0); cv.width = Math.round(W0 * sc); cv.height = Math.round(H0 * sc); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      if (det) { try { (await det.detect(cv)).forEach((r) => { if (r.rawValue && out.indexOf(r.rawValue) < 0) out.push(r.rawValue); }); } catch (e) {} }
+      for (let k = 0; k < 3; k++) { // 一張收據有兩顆 QR：解出一顆就把它塗白，再找下一顆
+        const d = g.getImageData(0, 0, cv.width, cv.height); const q = jsQR(d.data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' }); if (!q) break;
+        if (out.indexOf(q.data) < 0) out.push(q.data);
+        const L = q.location, xs = [L.topLeftCorner.x, L.topRightCorner.x, L.bottomLeftCorner.x, L.bottomRightCorner.x], ys = [L.topLeftCorner.y, L.topRightCorner.y, L.bottomLeftCorner.y, L.bottomRightCorner.y];
+        g.fillStyle = '#fff'; g.fillRect(Math.min(...xs) - 6, Math.min(...ys) - 6, Math.max(...xs) - Math.min(...xs) + 12, Math.max(...ys) - Math.min(...ys) + 12);
+      }
+      if (out.length >= 2) break;
+    }
+    return out;
+  }
+  function scanWith(title, hint, handler, opts) {
+    opts = opts || {};
+    openSheet(`<h2>${esc(title)}<button class="x" data-act="close">✕</button></h2><video class="scanv" id="sv" playsinline muted></video><div id="werr" class="hint" style="text-align:center">${esc(hint)}</div>${opts.extra || ''}<div class="row" style="margin-top:10px">${opts.photo ? '<button class="btn alt" id="spick">從相簿選照片</button><input type="file" id="sfile" accept="image/*" style="display:none">' : ''}<div class="sp"></div><button class="btn alt" data-act="close">取消</button></div>`, () => { if (scanStop) scanStop(); });
+    runScan(handler);
+    if (opts.photo) {
+      $('#spick').onclick = () => $('#sfile').click();
+      $('#sfile').onchange = async (ev) => {
+        const f = ev.target.files && ev.target.files[0]; if (!f) return; const el = $('#werr'); if (el) el.textContent = '讀取照片中…';
+        let texts = []; try { texts = await decodeImage(f); } catch (e) {}
+        let ok = false; for (const t of texts) { if (handler(t)) { ok = true; break; } }
+        if (ok) { if (scanStop) scanStop(); } else { const e2 = $('#werr'); if (e2) e2.textContent = '這張照片裡沒有找到可用的 QR（請拍清楚、對焦、整張發票入鏡）'; }
+      };
+    }
+  }
+  async function runScan(handler) {
+    handler = handler || ((text) => { const code = extractCode(text); if (code) { scanStop && scanStop(); closeSheet(); setTimeout(() => joinConfirm(code), 300); return true; } return false; });
     const v = $('#sv'); let stream, stop = false, det = null;
     scanStop = () => { stop = true; scanStop = null; try { stream && stream.getTracks().forEach((t) => t.stop()); } catch (e) {} };
     try {
@@ -779,11 +816,10 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
       const tick = async () => {
         if (stop) return;
         try {
-          let text = null;
-          if (det) { const r = await det.detect(v); if (r && r[0]) text = r[0].rawValue; }
-          else if (v.videoWidth) { const w = 360, h = Math.round((360 * v.videoHeight) / v.videoWidth); cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h); const d = g.getImageData(0, 0, w, h); const q = jsQR(d.data, w, h, { inversionAttempts: 'attemptBoth' }); if (q) text = q.data; }
-          const code = text && extractCode(text);
-          if (code) { scanStop && scanStop(); closeSheet(); setTimeout(() => joinConfirm(code), 300); return; }
+          let texts = [];
+          if (det) { const r = await det.detect(v); texts = (r || []).map((x) => x.rawValue); }
+          else if (v.videoWidth) { const w = 360, h = Math.round((360 * v.videoHeight) / v.videoWidth); cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h); const d = g.getImageData(0, 0, w, h); const q = jsQR(d.data, w, h, { inversionAttempts: 'attemptBoth' }); if (q) texts = [q.data]; }
+          for (const text of texts) { if (text && handler(text)) { scanStop && scanStop(); return; } }
         } catch (e) {}
         setTimeout(tick, 200);
       };
@@ -833,7 +869,7 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
       case 'copycode': await copyText(S.room.code); toast('已複製房間代碼'); break;
       case 'rmdev': if (confirm('移除這支裝置？它之後無法再同步。')) { await post('/api/room/remove-device', { rid: S.room.rid, did: S.room.did, target: el.dataset.id }); loadDevices(); } break;
       case 'leave': if (confirm('離開房間後，這支手機不再同步（手機上的記錄會保留）。確定？')) { try { await post('/api/room/leave', { rid: S.room.rid, did: S.room.did }, 8000); } catch (e) {} S.room = null; S.since = 0; S.dirty = {}; saveNow(); if (ws) { ws.onclose = null; ws.close(); ws = null; } clearInterval(pollT); ui.sync = 'off'; ui.devices = null; render(); } break;
-      case 'csv': csv(); break;
+      case 'csv': F.click('export', el); break;
       case 'cats': catsSheet(); break;
       case 'forget': delDoc(el.dataset.id); catsSheet(); break;
       case 'paid': paidSheet(el.dataset.tid, el.dataset.due); break;
@@ -841,16 +877,21 @@ ${Object.keys(S.entries).length ? `<div class="hint">這支手機已有 ${live()
       case 'tpl-edit': { const t = templates().find((x) => x.id === el.dataset.id); if (t) tplSheet(t); break; }
       case 'tpl-add': { const sg = RC.SUGGESTED.find((x) => x.key === el.dataset.key); if (sg) tplSheet({ n: sg.n, c: sg.c, f: sg.f, d: sg.d, m: sg.m, lead: sg.lead, src: sg.key }); break; }
       case 'tpl-on': { const t = templates().find((x) => x.id === el.dataset.id); if (t && RC.valid(t)) { const { id, ...rest } = t; rest.on = !t.on; if (rest.on && !rest.s) rest.s = todayStr(); putDoc(id, rest); render(); } break; }
-      case 'cat': ui.view = 'records'; ui.q = CATS[+el.dataset.i].name; render(); window.scrollTo(0, 0); break;
+      case 'cat': ui.view = 'records'; ui.q = CATS[+el.dataset.i].name; ui.qAll = false; render(); window.scrollTo(0, 0); break;
+      default: F.click(a, el, ev);
     }
   });
   document.addEventListener('change', (ev) => {
     const el = ev.target; if (!el.dataset) return;
-    if (el.dataset.act === 'month') { ui.month = el.value; render(); }
+    if (el.dataset.act === 'month') { ui.month = el.value; render(); return; }
+    if (F.change(el)) return;
     if (el.dataset.act === 'auto') { S.set.auto = Number(el.value); save(); }
   });
   document.addEventListener('input', (ev) => { if (ev.target.id === 'q') { ui.q = ev.target.value; const pos = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); } });
   async function copyText(t) { try { await navigator.clipboard.writeText(t); } catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} ta.remove(); } }
+
+  const F = window.DuckFeat({ S, ui, esc, money, todayStr, ymd, CATS, catIdx, catIcon, live, putDoc, delDoc, openSheet, closeSheet, toast, P, monthsList, mLabel, byTime, rowHTML, multiUser, pageHead, addEntries, undoToast, learned, save, saveNow, schedulePush, render: () => render(), rerender: () => rerender(), scanWith });
+  window.__duck.F = F;
 
   /* ---------- 啟動 ---------- */
   render();

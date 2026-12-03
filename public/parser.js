@@ -124,7 +124,7 @@
   const FILLER = /^(今天|昨天|前天|大前天|早上|早晨|中午|下午|晚上|剛剛|剛才|我|買了|買|花了|花|吃了|吃|付了|付|刷了|刷|記一下|幫我記|記帳|記|共|總共|一共|大概|大約|約|還有|以及|另外|外加|跟|和|及|與|然後|再|\+|＋|、|&|的|是|為|在|去|\||\s)+/;
   const TAIL = /(元|塊|共|左右|的|了|\||\s)+$/;
 
-  function parse(raw, opts) {
+  function parseCore(raw, opts) {
     opts = opts || {};
     const today = opts.today || taipeiToday();
     const result = { items: [], raw: String(raw || ''), error: null };
@@ -278,6 +278,17 @@
     return s;
   }
   /* 多個辨識候選各自解析，挑最像「品項＋金額」的那個 */
+
+  /* 標籤：輸入裡的 #公司 #旅遊 不是品名也不是金額——先拿掉，記帳時接在品名後面（「午餐 #公司」） */
+  const TAG_RE = /[#＃]([^\s#＃,，。;；|、]{1,12})/g;
+  const tagsOf = (n) => { const out = []; String(n || '').replace(TAG_RE, (m, t) => { if (out.indexOf(t) < 0) out.push(t); return m; }); return out; };
+  const baseName = (n) => String(n || '').replace(TAG_RE, ' ').replace(/\s+/g, ' ').trim();
+  function parse(raw, opts) {
+    const tags = []; const text = String(raw || '').replace(TAG_RE, (m, t) => { if (tags.indexOf(t) < 0) tags.push(t); return ' '; });
+    const r = parseCore(tags.length ? text : raw, opts);
+    if (tags.length && r.items) r.items.forEach((i) => { const suf = tags.map((t) => ' #' + t).join(''); i.note = (String(i.note || '').slice(0, Math.max(1, 40 - suf.length)) + suf).trim(); i.tags = tags.slice(); });
+    return r;
+  }
   function pickAlt(alts, opts) {
     if (!alts || !alts.length) return '';
     if (alts.length === 1) return alts[0];
@@ -293,5 +304,5 @@
   const CANCEL_RE = /^(取消|不要|錯了|不對|算了)$/;
   const UNDO_RE = /^(復原|還原|撤銷|刪掉|刪除|刪掉上一筆|刪除上一筆)$/;
 
-  return { parseMulti: parse, CATS, RULES, EXACT, ALIAS, categorize, cnToInt, fixHeard, parse, pickAlt, scoreParse, srKey, srDedup, srJoin, addDays, taipeiToday, CONFIRM_RE, CANCEL_RE, UNDO_RE };
+  return { parseMulti: parse, tagsOf, baseName, TAG_RE, CATS, RULES, EXACT, ALIAS, categorize, cnToInt, fixHeard, parse, pickAlt, scoreParse, srKey, srDedup, srJoin, addDays, taipeiToday, CONFIRM_RE, CANCEL_RE, UNDO_RE };
 });

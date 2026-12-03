@@ -109,6 +109,21 @@ test('常用品項設定（q_）：v3 才收得到，舊版（v1／v2）不會�
   assert.deepStrictEqual(await ids(undefined), ['ent777']);
 });
 
+test('預算／儲蓄目標／存入／分帳設定（b_ g_ h_ s_）：v4 才收得到，兩台會同步，舊版不會收到', async () => {
+  const A = (await call('/api/room/create', { deviceName: 'A' })).body;
+  const docs = [['b_main', { t: 30000, c: { 餐飲美食: 8000 } }], ['g_trip0001', { n: '旅行', t: 60000 }], ['h_trip0001_abc123', { g: 'g_trip0001', a: 3000, by: 'A', d: '2026-12-03' }], ['s_conf', { w: { A: 3 } }], ['s_m202612', { by: 'A', at: 1 }], ['s_n20261203', { by: 'A' }], ['s_i' + 'AB12345678', { e: 'x' }], ['s_v12345678', { n: '全聯', c: '生活購物' }]].map(([id, o], i) => ({ id, u: 8000 + i, j: JSON.stringify(o) }));
+  let r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 4, changes: docs.concat([E('ent888', 50, 8100, { c: '餐飲美食' })]) }, A.token);
+  assert.strictEqual(r.body.accepted, 9);
+  const ids = async (v) => (await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v, changes: [] }, A.token)).body.changes.map((x) => x.id).sort();
+  assert.strictEqual((await ids(4)).length, 9); assert.deepStrictEqual(await ids(3), ['ent888']); assert.deepStrictEqual(await ids(2), ['ent888']);
+  // 刪除（墓碑）也會同步；最後寫入者勝
+  r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 4, changes: [{ id: 'g_trip0001', u: 9000, x: 1 }, { id: 'b_main', u: 1, j: JSON.stringify({ t: 1 }) }] }, A.token);
+  const all = (await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 4, changes: [] }, A.token)).body.changes;
+  assert.strictEqual(all.find((x) => x.id === 'g_trip0001').x, 1); assert.strictEqual(JSON.parse(all.find((x) => x.id === 'b_main').j).t, 30000, '舊的修改不會蓋掉新的');
+  r = await call('/api/sync', { rid: A.rid, did: A.did, since: 0, v: 4, changes: [{ id: 'x_nope1234', u: 5, j: '{}' }, { id: 'b_big1111', u: 5, j: JSON.stringify({ n: 'x'.repeat(1000) }) }] }, A.token);
+  assert.strictEqual(r.body.accepted, 0);
+});
+
 test('代碼猜測鎖定', async () => {
   let last; for (let i = 0; i < 17; i++) last = await call('/api/room/join', { code: 'ABCDEFGHJKMN' });
   assert.ok([400, 429].includes(last.status)); assert.strictEqual(last.status, 429);

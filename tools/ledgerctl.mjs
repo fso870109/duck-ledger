@@ -15,6 +15,12 @@
 //   ledgerctl.mjs list  [--month YYYY-MM] [--limit 20]
 //   ledgerctl.mjs del   <id前綴|last>                               刪除一筆
 //   ledgerctl.mjs mirror                                             拉最新資料寫到 ledger.json（備份／離線查看）
+//   ledgerctl.mjs report [--month YYYY-MM]                          月報表（對照上月、各分類）；report --year 2026 = 年報表
+//   ledgerctl.mjs budget [set <總額> | cat <分類> <金額> | clear]   看／設定每月預算（兩支手機同步）；超支會標出來
+//   ledgerctl.mjs split [--month YYYY-MM]                           誰花的、誰要補給誰（標 #私人 的不分攤）
+//   ledgerctl.mjs goals | goal add <名稱> <目標金額> | goal save <名稱> <金額> [--out]   共同儲蓄目標
+//   ledgerctl.mjs search <關鍵字 #標籤 @人 >500 100-300 …> [--all]  搜尋（預設只找本月，--all 全部期間）
+//   ledgerctl.mjs export xlsx|csv|backup [路徑] [--month YYYY-MM|--all]  匯出 Excel／CSV／可還原的備份檔（mirror 也會順便存一份備份）
 //   ledgerctl.mjs invite                                             印出邀請連結（含代碼；只在需要時使用）
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +30,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const P = require(path.join(here, '../public/parser.js'));
 const RC = require(path.join(here, '../public/recur.js'));
+const L = require(path.join(here, '../public/logic.js'));
 const DIR = process.env.LEDGER_PRIVATE_DIR || '/workspace/ledger-data/private';
 const CFG = path.join(DIR, 'room.json');
 const CACHE = path.join(DIR, 'cache.json');
@@ -57,12 +64,12 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 async function sync(cfg, changes = []) {
   const cache = rd(CACHE, { since: 0, entries: {}, docs: {} }); cache.docs = cache.docs || {};
   if (cache.rid !== cfg.rid) { cache.since = 0; cache.entries = {}; cache.docs = {}; cache.rid = cfg.rid; }
-  const isDoc = (id) => /^[rkq]_/.test(id); const store = (c) => (isDoc(c.id) ? cache.docs : cache.entries);
+  const isDoc = (id) => /^[rkqbghs]_/.test(id); const store = (c) => (isDoc(c.id) ? cache.docs : cache.entries);
   const send = changes.map((c) => ({ ...c }));
-  let res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: cache.since, changes: send, deviceName: BOT, v: 3 }, cfg.token);
+  let res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: cache.since, changes: send, deviceName: BOT, v: 4 }, cfg.token);
   if (res.status === 401) throw new Error('房間權杖無效（可能被移除或伺服器金鑰變更），請重新 join');
   if (res.body.reset) { // 伺服器資料遺失：把快取的資料補傳
-    res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: 0, changes: Object.values(cache.entries).concat(Object.values(cache.docs), send), deviceName: BOT, v: 3 }, cfg.token);
+    res = await post(cfg.url, '/api/sync', { rid: cfg.rid, did: cfg.did, since: 0, changes: Object.values(cache.entries).concat(Object.values(cache.docs), send), deviceName: BOT, v: 4 }, cfg.token);
     cache.entries = {}; cache.docs = {};
   }
   for (const c of res.body.changes || []) { const st = store(c); const cur = st[c.id]; if (!cur || cur.u <= c.u) st[c.id] = c; }
@@ -76,6 +83,7 @@ function writeMirror(cache) {
   return entries.length;
 }
 const docsOf = (cache, k) => Object.values(cache.docs || {}).filter((d) => d.id[0] === k && !d.x).map((d) => { try { return Object.assign(JSON.parse(d.j), { id: d.id }); } catch { return null; } }).filter(Boolean);
+const docOne = (cache, id) => { const d = (cache.docs || {})[id]; if (!d || d.x) return null; try { return JSON.parse(d.j); } catch { return null; } };
 const learnedOf = (cache) => docsOf(cache, 'k').filter((x) => x.w && x.c);
 const hash36 = (str) => { let h = 5381; for (const ch of String(str).toLowerCase()) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return h.toString(36); };
 const today = () => nowTW().toISOString().slice(0, 10);
@@ -154,8 +162,47 @@ try {
     const now = nowTW(); const e = { id: uid(), d: due, t: due === today() ? pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes()) : '12:00', c: t.c, n: t.n, a, by: BOT, u: Date.now(), rt: t.id, dd: due };
     await sync(cfg, [e]); console.log(`已記（已繳）：${due.slice(5).replace('-', '/')}｜${e.c}｜${e.n}｜- ${money(a)}｜id ${e.id.slice(-6)}`);
     writeMirror(rd(CACHE, { entries: {} }));
+  } else if (cmd === 'report') {
+    const cfg = needCfg(); const { cache } = await sync(cfg); const es = Object.values(cache.entries).filter((e) => !e.x); const yr = flag('year');
+    if (yr) {
+      const y = L.yearReport(es, Number(yr), P.CATS, today()); console.log(`${yr} 年：總支出 ${money(y.total)}｜${y.count} 筆｜平均每月 ${money(Math.round(y.avg))}｜最高 ${y.maxMonth || '—'} 月${y.change === null ? '' : `｜較去年 ${y.change > 0 ? '+' : ''}${Math.round(y.change)}%`}`);
+      y.months.forEach((v, i) => { if (v) console.log(`  ${i + 1} 月  ${money(v)}（${y.counts[i]} 筆）`); }); y.byCat.forEach((c) => console.log(`  ${c.name}  ${money(c.amount)}（${c.pct.toFixed(1)}%）`));
+    } else {
+      const mo = flag('month', today().slice(0, 7)); const m = L.monthReport(es, mo, P.CATS);
+      console.log(`${mo}：總支出 ${money(m.total)}｜${m.count} 筆｜${m.change === null ? '上月無資料' : `較上月 ${m.change > 0 ? '▲' : '▼'}${Math.abs(Math.round(m.change))}%（${money(m.prevTotal)}）`}｜有花錢 ${m.activeDays}/${m.days} 天`);
+      m.byCat.forEach((c) => console.log(`  ${c.name}  ${money(c.amount)}（${c.pct.toFixed(1)}%）｜上月 ${money(c.prev)} ${c.diff > 0 ? '▲' : c.diff < 0 ? '▼' : ''}${c.diff ? money(Math.abs(c.diff)) : ''}`));
+      if (m.byPerson.length) console.log('  誰花的：' + m.byPerson.map((p) => `${p.name} ${money(p.amount)}`).join('、'));
+      const b = L.budgetStat(es, docOne(cache, 'b_main'), mo, today()); if (b.total) console.log(`  預算：${money(b.total.spent)} / ${money(b.total.limit)}（${Math.round(b.total.pct)}%）${b.total.left < 0 ? '⚠ 超支 ' + money(-b.total.left) : '剩 ' + money(b.total.left)}`);
+    }
+  } else if (cmd === 'budget') {
+    const cfg = needCfg(); const { cache } = await sync(cfg); const old = cache.docs['b_main']; const cur = docOne(cache, 'b_main') || { t: 0, c: {} }; const sub = args.shift();
+    const put = async (o) => { const empty = !(o.t > 0) && !Object.keys(o.c).length; await sync(cfg, [empty ? { id: 'b_main', u: Math.max(Date.now(), old ? old.u + 1 : 0), x: 1 } : { id: 'b_main', u: Math.max(Date.now(), old ? old.u + 1 : 0), j: JSON.stringify(o) }]); };
+    if (sub === 'set') { const t = Number(String(args[0]).replace(/,/g, '')); if (!(t > 0)) { console.error('用法：budget set <每月總額>'); process.exit(3); } cur.t = Math.round(t); await put(cur); console.log('已設定每月總預算 ' + money(cur.t)); }
+    else if (sub === 'cat') { const n = args[0], v = Number(String(args[1]).replace(/,/g, '')); if (!P.CATS.includes(n)) { console.error('分類必須是：' + P.CATS.join('、')); process.exit(3); } if (v > 0) cur.c[n] = Math.round(v); else delete cur.c[n]; await put(cur); console.log(v > 0 ? `已設定「${n}」每月預算 ${money(v)}` : `已移除「${n}」的預算`); }
+    else if (sub === 'clear') { await put({ t: 0, c: {} }); console.log('已清除預算'); }
+    else { const b = L.budgetStat(Object.values(cache.entries).filter((e) => !e.x), docOne(cache, 'b_main'), today().slice(0, 7), today()); if (!b.has) console.log('還沒有設定預算。budget set 30000'); else { if (b.total) console.log(`總預算：${money(b.total.spent)} / ${money(b.total.limit)}（${Math.round(b.total.pct)}%）${b.total.left < 0 ? '⚠ 已超支 ' + money(-b.total.left) : '，剩 ' + money(b.total.left) + (b.total.perDay ? '，每天可花 ' + money(Math.round(b.total.perDay)) : '')}`); b.cats.forEach((c) => console.log(`  ${c.name}：${money(c.spent)} / ${money(c.limit)}（${Math.round(c.pct)}%）${c.level === 2 ? ' ⚠ 超支' : c.level === 1 ? ' 快用完' : ''}`)); } }
+  } else if (cmd === 'split') {
+    const cfg = needCfg(); const { cache } = await sync(cfg); const mo = flag('month', today().slice(0, 7)); const cf = docOne(cache, 's_conf') || {};
+    const sp = L.splitCalc(Object.values(cache.entries).filter((e) => !e.x), mo, { w: cf.w, names: cf.names || [], ex: '私人' });
+    console.log(`${mo}：共同支出 ${money(sp.shared)}｜私人（不分攤）${money(sp.priv)}`); sp.people.forEach((p) => console.log(`  ${p.name}：付了 ${money(p.paid)}｜應分攤 ${money(Math.round(p.share))}｜${p.bal >= 0 ? '多付' : '少付'} ${money(Math.abs(Math.round(p.bal)))}`));
+    console.log(sp.transfers.length ? sp.transfers.map((t) => `→ ${t.from} 補給 ${t.to} ${money(t.amt)}`).join('\n') : '→ 不需要互相補');
+    const st = docOne(cache, 's_m' + mo.replace('-', '')); if (st) console.log('（這個月已標示結清）');
+  } else if (cmd === 'goals' || cmd === 'goal') {
+    const cfg = needCfg(); const { cache } = await sync(cfg); const gs = docsOf(cache, 'g'); const dep = (gid) => docsOf(cache, 'h').filter((h) => h.g === gid); const sub = cmd === 'goal' ? args.shift() : 'list';
+    if (sub === 'add') { const n = args[0], t = Number(String(args[1]).replace(/,/g, '')); if (!n || !(t > 0)) { console.error('用法：goal add <名稱> <目標金額>'); process.exit(3); } const id = 'g_' + uid().slice(-8); await sync(cfg, [{ id, u: Date.now(), j: JSON.stringify({ n, t: Math.round(t), dl: flag('by', '') }) }]); console.log(`已建立目標「${n}」${money(t)}`); }
+    else if (sub === 'save') { const g = gs.find((x) => x.n === args[0]) || gs.find((x) => x.n.includes(args[0] || '\u0000')); const a = Number(String(args[1]).replace(/,/g, '')); if (!g || !(a > 0)) { console.error('用法：goal save <目標名稱> <金額> [--out]；先用 goals 查看'); process.exit(3); } const out = args.includes('--out'); await sync(cfg, [{ id: 'h_' + g.id.slice(2) + '_' + uid().slice(-6), u: Date.now(), j: JSON.stringify({ g: g.id, a: out ? -a : a, by: BOT, d: today(), n: '' }) }]); const s = L.goalStat(g, dep(g.id).concat([{ a: out ? -a : a }]), today()); console.log(`${out ? '取出' : '存入'} ${money(a)}：「${g.n}」${money(s.saved)} / ${money(s.target)}（${Math.round(s.pct)}%）${s.done ? ' 🎉 達成！' : ''}`); }
+    else { if (!gs.length) console.log('還沒有儲蓄目標。goal add 全家旅行 60000'); gs.forEach((g) => { const s = L.goalStat(g, dep(g.id), today()); console.log(`${s.done ? '✔' : '○'} ${g.n}：${money(s.saved)} / ${money(s.target)}（${Math.round(s.pct)}%）${s.done ? '' : '還差 ' + money(s.left) + (s.perMonth ? '，每月存 ' + money(s.perMonth) + ' 可在 ' + g.dl + ' 達成' : '')}${s.byPerson.length ? '｜' + s.byPerson.map((p) => p.name + ' ' + money(p.amount)).join('、') : ''}`); }); }
+  } else if (cmd === 'search') {
+    const cfg = needCfg(); const all = args.includes('--all'); const q = args.filter((a) => a !== '--all').join(' '); const { cache } = await sync(cfg); const o = L.parseQuery(q); const mo = today().slice(0, 7);
+    const l = Object.values(cache.entries).filter((e) => !e.x && (all || e.d.startsWith(mo)) && L.matchEntry(e, o)).sort((a, b) => (a.d + a.t < b.d + b.t ? 1 : -1));
+    l.slice(0, 50).forEach((e) => console.log(`${e.d.slice(5).replace('-', '/')}｜${e.c}｜${e.n}｜- ${money(e.a)}｜${e.by || ''}｜id ${e.id.slice(-6)}`)); console.log(`—— ${all ? '全部期間' : mo} 符合 ${l.length} 筆，合計 ${money(l.reduce((s, e) => s + e.a, 0))}`);
+  } else if (cmd === 'export') {
+    const cfg = needCfg(); const kind = args.shift() || 'xlsx'; const mo = flag('month', ''); const all = args.includes('--all') || !mo; const { cache } = await sync(cfg); const es = Object.values(cache.entries).filter((e) => !e.x && (all || e.d.startsWith(mo)));
+    const out = args.find((a) => !a.startsWith('--')) || path.join(DIR, '..', 'export-' + today() + (kind === 'backup' ? '.json' : '.' + kind));
+    if (kind === 'xlsx') fs.writeFileSync(out, L.xlsx(L.sheets(es, P.CATS))); else if (kind === 'csv') fs.writeFileSync(out, L.csv(es)); else if (kind === 'backup') fs.writeFileSync(out, JSON.stringify(L.backup({ entries: cache.entries, docs: cache.docs, name: BOT }))); else { console.error('格式：xlsx | csv | backup'); process.exit(3); }
+    fs.chmodSync(out, 0o600); console.log(`已匯出 ${es.length} 筆 → ${out}`);
   } else if (cmd === 'mirror') {
-    const cfg = needCfg(); const { cache } = await sync(cfg); console.log('已寫入 ' + MIRROR + '：' + writeMirror(cache) + ' 筆');
+    const cfg = needCfg(); const { cache } = await sync(cfg); console.log('已寫入 ' + MIRROR + '：' + writeMirror(cache) + ' 筆'); const bd = process.env.LEDGER_BACKUP_DIR || path.join(path.dirname(MIRROR), 'backups'); fs.mkdirSync(bd, { recursive: true, mode: 0o700 }); const bf = path.join(bd, 'ledger-backup-' + today() + '.json'); fs.writeFileSync(bf, JSON.stringify(L.backup({ entries: cache.entries, docs: cache.docs, name: BOT })), { mode: 0o600 }); fs.readdirSync(bd).filter((f) => /^ledger-backup-.*\.json$/.test(f)).sort().slice(0, -14).forEach((f) => fs.unlinkSync(path.join(bd, f))); console.log('可還原的備份檔（最近 14 份）：' + bf + '（App「我的 → 還原備份」可直接選這個檔）');
   } else if (cmd === 'invite') {
     const cfg = needCfg(); console.log(cfg.url + '/?room=' + cfg.code);
   } else { console.error(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 13).join('\n')); process.exit(1); }
