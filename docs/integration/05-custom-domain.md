@@ -1,6 +1,6 @@
 # ledger.tansuper.com 綁定：還缺什麼
 
-> 2026-12-04（台北）。未做任何綁定，未用變通手法。
+> 2026-12-04（台北）。未做任何綁定，未用變通手法。**Frank 已決定暫時不綁，繼續用 workers.dev**；下列內容保留給之後（上架 Play 前）使用。
 
 ## 現況
 - Worker `duck-ledger` 目前在 **https://duck-ledger.gokidsouting.workers.dev**（Cloudflare 帳號 id `2473290cc68e0f604d698d411fd22251`；`whoami` 回傳登入者 `fso870109@gmail.com`）。

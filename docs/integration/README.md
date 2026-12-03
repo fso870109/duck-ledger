@@ -26,17 +26,15 @@
 ## 4. Email 登入與 Resend 寄信
 - 帳號：Email＋密碼（scrypt，只存雜湊）＋6 位數驗證碼（15 分鐘，只存雜湊）；登入權杖只存雜湊。註冊、驗證、忘記密碼、刪帳號通知、意見回饋通知、（選用）自動備份信，**全部靠寄信**。
 - 寄信走 **Resend**：`lib/mailer.js` 在有 `RESEND_API_KEY`（Worker secret）時呼叫 `https://api.resend.com/emails`，寄件人預設 `小鴨記帳本 <noreply@tansuper.com>`（`MAIL_FROM` 可改）；沒設金鑰 ＝ 寄信關閉 ＝ **無法註冊**（API 回 503，避免產生無法驗證的帳號）。單機與房間代碼不受影響。
-- **現況（2026-12-04）：新後端（Cloudflare）沒有 `RESEND_API_KEY` → 註冊目前不能用。** Render 舊站那把金鑰存在 Render 環境變數裡，MCP 讀不出來，也不能（也不該）轉貼。
-- 補上的方式（要 Frank 同意其一，見 06）：
-  - (a) 授權在 Resend 建一把「只能寄信、限定 tansuper.com」的新金鑰，由我直接寫成 Worker secret（不顯示、不寫檔）；或
-  - (b) Frank 自己在 Resend 建金鑰並提供。
-  設定步驟：`node tools/cf-deploy-code.mjs <輸出檔> --redeploy --secrets <只含 RESEND_API_KEY 的 json>` 產生部署程式碼 → 用 Cloudflare MCP `execute` 送出 → 用 `test/live-account.cjs` 驗證（收一封真的驗證信），驗證完刪除暫存檔。
-  - Resend 的網域 tansuper.com 先前已驗證（SPF／DKIM），不需要重設；寄信量上限（免費方案）本次沒查證。
+- **現況（2026-12-04 01:36 起）：寄信已啟用。** Worker secret `RESEND_API_KEY` 已設為新建的「只能寄信（sending_access）、限定網域 tansuper.com」金鑰（Resend 金鑰名稱 `duck-ledger-worker-2026-12-04`；值不在任何文件或 git）。寄件人 `小鴨記帳本 <noreply@tansuper.com>`（Resend 網域 tansuper.com 狀態 verified、寄信 enabled，追蹤關閉）。
+- **已實測（線上）**：用 bot 信箱註冊 → 驗證碼信寄出並收到 → 驗證成功登入 → 忘記密碼寄碼 → 重設成功（舊登入失效）→ 刪除帳號；測試帳號已清除，伺服器回到 0 個帳號。
+- 注意：Resend 免費額度與 tansuper.com 其他用途共用（每月 3,000／每日 100 封，2026-12-03 查）；舊的 Render 用金鑰 `duck-ledger-sending-2026-12-03` 仍在 Resend，舊站刪除後可到 Resend 移除（需 Frank 同意）。
+- 換金鑰：`node tools/cf-deploy-code.mjs <輸出檔> --redeploy --secrets <只含 RESEND_API_KEY 的 json>` → Cloudflare MCP `execute` 送出 → 刪除暫存檔。
 
 ## 5. 舊 Render 站現況與去留
 | 項目 | 現況（2026-12-04 01:xx 查） |
 |---|---|
-| Render 服務 `duck-ledger`（free） | 運作中，部署版本 commit `bea0d3d`（2026-12-03 10:24 台北，手動部署；**之後的 GitHub push 不會自動部署**，因為部署觸發是 API）。資料是空的（Frank 房間 0 筆）。免費方案閒置 15 分鐘休眠，今天實測喚醒約 16 秒 |
+| Render 服務 `duck-ledger`（free） | **Frank 已決定刪除，但 Render MCP 沒有刪除工具，尚待 Frank 在後台按刪除**（見 06 #3）。目前仍運作，部署版本 commit `bea0d3d`（2026-12-03 10:24 台北，手動部署；**之後的 GitHub push 不會自動部署**，因為部署觸發是 API）。資料是空的（Frank 房間 0 筆）。免費方案閒置 15 分鐘休眠，今天實測喚醒約 16 秒 |
 | 儲存 | 它用的是 Render 免費 Key Value，**只存記憶體、重啟即清空** |
 | ⚠️ **Key Value `auction-bid-sync-kv`** | **這是「拍賣標貨助手」(`auction-bid-sync`) 的資料庫，不是小鴨專用**（Render 免費方案每個工作區只能有 1 個 Key Value，小鴨當初是共用它，資料用 `duck:` 前綴隔開）。**刪掉它會讓拍賣標貨助手壞掉。** 刪小鴨舊站時**只能刪 `duck-ledger` 服務，不能刪這個 Key Value**（若要清小鴨資料：只刪 `duck:` 前綴的 key，Frank 房間是空的，其實不需要） |
 | 去留選項 | **A. 刪掉 `duck-ledger` 服務（建議，仍需 Frank 明確授權；Key Value 保留）**：省事、避免兩邊分叉；需先確認 App 內／聊天端沒有指向舊網址。**B. 停用（suspend）**：可回復、不刪，但 Render MCP 沒有 suspend 工具，要到後台操作。**C. 保留不動**：免費、無害，但手機若還開著舊網址，資料會寫到舊站（會被重啟清空）→ 容易混亂。 |
