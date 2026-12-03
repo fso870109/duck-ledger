@@ -1,6 +1,6 @@
 // 線上驗證（暫時測試帳號，結束時刪除）：node test/live-account.cjs <測試用 Email 前綴> 
 // 驗證碼信寄到站長自己的信箱（+tag），由執行者把碼寫進 /tmp/live-code-<email>.txt 後腳本才會繼續。
-const fs = require('fs'); const BASE = process.env.E2E_BASE || 'https://duck-ledger.onrender.com';
+const fs = require('fs'); const BASE = process.env.E2E_BASE || 'https://duck-ledger.gokidsouting.workers.dev';
 const AT = process.env.DUCK_ADMIN_TOKEN || JSON.parse(fs.readFileSync((process.env.LEDGER_PRIVATE_DIR || '/workspace/ledger-data/private') + '/admin.json', 'utf8')).token;
 const [EA, EB] = process.argv.slice(2, 4); const PW = 'Live-Test-' + Math.random().toString(36).slice(2, 10) + 'Z9'; const PW2 = PW + '-new';
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✔', m); } else { fail++; console.log('  ✖', m); } };

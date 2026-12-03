@@ -2,15 +2,17 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const { chromium } = require('playwright-core');
-const PORT = Number(process.env.E2E_PORT || 18793), BASE = 'http://127.0.0.1:' + PORT, AT = 'admin-token-for-e2e-0123456789';
+const PORT = Number(process.env.E2E_PORT || 18793), REMOTE = process.env.E2E_BASE || '', BASE = REMOTE || 'http://127.0.0.1:' + PORT, AT = process.env.E2E_ADMIN || 'admin-token-for-e2e-0123456789'; // E2E_BASE：改測 wrangler dev（需 MAIL_MODE=memory、TEST_OUTBOX=1、ADMIN_TOKEN=預設值）
 const ENV = Object.assign({}, process.env, { PORT: String(PORT), SYNC_SECRET: 'e2e-secret', MAIL_MODE: 'memory', TEST_OUTBOX: '1', ADMIN_TOKEN: AT, CREATE_LIMIT: '100' }); delete ENV.REDIS_URL; delete ENV.RESEND_API_KEY;
 let srv; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✔', m); } else { fail++; console.log('  ✖', m); } };
-const startSrv = () => new Promise((res) => { srv = spawn('node', [path.join(__dirname, '../../server.js')], { env: ENV, stdio: ['ignore', 'pipe', 'inherit'] }); srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(); }); });
+const startSrv = () => new Promise((res) => { if (REMOTE) return res(); srv = spawn('node', [path.join(__dirname, '../../server.js')], { env: ENV, stdio: ['ignore', 'pipe', 'inherit'] }); srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(); }); });
 const lastCode = async (to) => { const j = await (await fetch(BASE + '/api/_outbox')).json(); const m = j.outbox.filter((x) => x.to === to).pop(); return m && m.text.match(/\b(\d{6})\b/)[1]; };
 const EMAIL = 'ui-test@example.test', PW = 'duck-UI-Pass-2026';
 (async () => {
   await startSrv();
+  const adminStats = async () => (await fetch(BASE + '/api/admin/stats', { method: 'POST', headers: { authorization: 'Bearer ' + AT, 'content-type': 'application/json' }, body: '{}' })).json();
+  const st0 = REMOTE ? await adminStats() : { accounts: { total: 0 }, households: { total: 0 } }; // 遠端（已有別的資料）：只比較測試前後的差
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const mk = async () => { const c = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }); const p = await c.newPage(); p.on('pageerror', (e) => { fail++; console.log('  ✖ 頁面錯誤', e.message); }); p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? d.defaultValue() || '我們家' : undefined)); return p; };
   const toMe = async (p) => { await p.click('.tabs [data-v=me]'); await sleep(500); };
@@ -56,7 +58,7 @@ const EMAIL = 'ui-test@example.test', PW = 'duck-UI-Pass-2026';
   await A.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await A.click('.tabs [data-v=home]'); await A.click('[data-act=type]'); await A.fill('#qt', '咖啡 60'); await A.keyboard.press('Enter');
   await A.waitForFunction(() => !window.__duck.S.room, null, { timeout: 15000 }); ok(true, 'A 手機同步時發現家庭已刪除 → 自動離開');
   ok(await A.evaluate(() => Object.values(window.__duck.S.entries).filter((e) => !e.x).length) >= 2, 'A 手機本機記錄保留（午餐、咖啡）');
-  const st = await (await fetch(BASE + '/api/admin/stats', { method: 'POST', headers: { authorization: 'Bearer ' + AT, 'content-type': 'application/json' }, body: '{}' })).json();
-  ok(st.accounts.total === 0 && st.households.total === 0, '伺服器上帳號與家庭都清空');
-  await browser.close(); srv.kill(); console.log(`\n${pass} 通過，${fail} 失敗`); process.exit(fail ? 1 : 0);
+  const st = await adminStats();
+  ok(st.accounts.total === st0.accounts.total && st.households.total === st0.households.total, '伺服器上帳號與家庭都清空');
+  await browser.close(); if (srv) srv.kill(); console.log(`\n${pass} 通過，${fail} 失敗`); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); if (srv) srv.kill(); process.exit(1); });

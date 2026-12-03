@@ -215,7 +215,7 @@ ${groups.length ? groups.map((g) => { const dt = new Date(g.d + 'T00:00:00'); re
       const n = live().length; const days = S.lastBackup ? Math.floor((Date.now() - S.lastBackup) / 86400000) : null;
       const stale = n > 0 && (days === null || days >= 14);
       return `<div class="card pad" style="margin:10px 0"><h3>資料、匯出與備份</h3>
-<div class="hint" style="margin:0 0 8px">共 ${n} 筆。資料同時存在：① 這支手機 ② 另一支手機 ③ 伺服器（免費主機重啟會清空，兩支手機會自動補回）④ 你下載的備份檔。<b>最保險的是定期下載備份檔。</b></div>
+<div class="hint" style="margin:0 0 8px">共 ${n} 筆。資料同時存在：① 這支手機 ② 另一支手機 ③ 伺服器（Cloudflare 資料庫；萬一資料不見，兩支手機會自動補回）④ 你下載的備份檔。<b>最保險的是定期下載備份檔。</b></div>
 <div class="bk ${stale ? 'stale' : ''}">${S.lastBackup ? `上次備份：${days === 0 ? '今天' : days + ' 天前'}` : '還沒有備份過'}${stale ? '　⚠️ 建議現在備份一份' : ''}</div>
 <div class="row wrap" style="margin-top:8px"><button class="btn" data-act="backup">下載備份檔</button><button class="btn alt" data-act="restore">還原備份</button><button class="btn alt" data-act="export">匯出 Excel／CSV</button></div>
 <input type="file" id="rfile" accept=".json,application/json" style="display:none">

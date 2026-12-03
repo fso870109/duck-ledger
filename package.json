@@ -2,21 +2,27 @@
   "name": "duck-ledger",
   "private": true,
   "version": "1.0.0",
-  "description": "家庭記帳本：小鴨主題、語音記帳、QR 房間共享（支出專用）",
+  "description": "家庭記帳本：小鴨主題、語音記帳、QR 房間共享（支出專用）。Cloudflare Worker + D1 + Durable Objects",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/parser.test.js test/recur.test.js test/multi.test.js test/sync.test.js test/logic.test.js test/accounts.test.js", "e2e": "node test/ui/e2e.cjs", "e2e:account": "node test/ui/e2e-account.cjs", "test:redis":"FAKE_REDIS=1 node --test test/accounts.test.js",
+    "test": "node --test test/parser.test.js test/recur.test.js test/multi.test.js test/sync.test.js test/logic.test.js test/accounts.test.js test/d1store.test.js",
+    "test:d1": "D1_SHIM=1 node --test test/sync.test.js test/accounts.test.js",
+    "e2e": "node test/ui/e2e.cjs",
+    "e2e:account": "node test/ui/e2e-account.cjs",
+    "build:worker": "node tools/build-worker.mjs",
+    "dev:worker": "wrangler dev --local",
     "fabcheck": "node test/ui/fabcheck.cjs \"\" /tmp/fabcheck && python3 test/ui/fabcheck.py /tmp/fabcheck"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "dependencies": {
-    "redis": "^4.7.1",
     "ws": "^8.18.3"
   },
   "devDependencies": {
-    "playwright-core": "^1.65.2"
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2",
+    "wrangler": "^4.170.0"
   }
 }

@@ -3,8 +3,8 @@ const assert = require('node:assert');
 process.env.PORT = '0'; process.env.SYNC_SECRET = 'test-secret'; process.env.CREATE_LIMIT = '1000';
 process.env.MAIL_MODE = 'memory'; process.env.ADMIN_TOKEN = 'admin-token-for-tests-0123456789'; process.env.FEEDBACK_TO = 'frank@example.test';
 delete process.env.PLANS_ENFORCED;
-if (process.env.FAKE_REDIS) { process.env.REDIS_URL = 'redis://fake'; require.cache[require.resolve('redis')] = { id: 'redis', filename: require.resolve('redis'), loaded: true, exports: require('./fakeredis.js') }; } else delete process.env.REDIS_URL;
-const { main } = require('../server.js');
+delete process.env.REDIS_URL;
+const { main } = require('../server.js'); const { storeOpts } = require('./storeopt');
 
 let base, srv, mailer, store, accts;
 const call = async (p, body, tok, ip) => { const h = { 'content-type': 'application/json', authorization: tok ? 'Bearer ' + tok : '' }; if (ip) h['x-forwarded-for'] = ip; const r = await fetch(base + p, { method: 'POST', headers: h, body: JSON.stringify(body || {}) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
@@ -19,7 +19,7 @@ async function signup(email, name, ip) {
   return { email, token: r.body.token, ip };
 }
 
-test.before(async () => { const x = await main(); srv = x.server; mailer = x.mailer; store = x.store; accts = x.accounts; base = 'http://127.0.0.1:' + srv.address().port; });
+test.before(async () => { const x = await main(await storeOpts()); srv = x.server; mailer = x.mailer; store = x.store; accts = x.accounts; base = 'http://127.0.0.1:' + srv.address().port; });
 test.after(() => srv.close());
 
 test('註冊→驗證碼→登入；弱密碼、沒同意條款、重複註冊（不洩漏帳號是否存在）', async () => {
@@ -221,7 +221,7 @@ test('刪除帳號與資料：帳號、登入、擁有的家庭全清；加入�
 test('方案旗標：預設全部免費開放；PLANS_ENFORCED=1 時雲端家庭需要 Plus（管理員可手動開通）；沒有任何付款功能', async () => {
   const P0 = (await fetch(base + '/api/plans').then((r) => r.json())); assert.strictEqual(P0.enforced, false); assert.deepStrictEqual(P0.plans.map((p) => p.id), ['free', 'plus']);
   const U = await signup('plan0@example.test', 'F'); const me = (await call('/api/auth/me', {}, U.token)).body.account; assert.strictEqual(me.plan, 'free'); assert.strictEqual(me.ent.cloudSync, true, '未啟用旗標：免費帳號也能用');
-  process.env.PLANS_ENFORCED = '1'; const x = await main(); const b2 = 'http://127.0.0.1:' + x.server.address().port;
+  process.env.PLANS_ENFORCED = '1'; const x = await main(await storeOpts()); const b2 = 'http://127.0.0.1:' + x.server.address().port;
   try {
     const c2 = async (p, body, tok) => { const r = await fetch(b2 + p, { method: 'POST', headers: { 'content-type': 'application/json', authorization: tok ? 'Bearer ' + tok : '', 'x-forwarded-for': freshIp() }, body: JSON.stringify(body || {}) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
     const em = 'plan1@example.test'; await c2('/api/auth/register', { email: em, password: PW, consent: true });

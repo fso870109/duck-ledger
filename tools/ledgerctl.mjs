@@ -2,7 +2,7 @@
 // 命令列記帳（給聊天記帳用）：以「裝置」身分加入同一個房間，和手機 App 共用同一本帳。
 // 設定檔（含房間代碼與裝置權杖，權限 600）：LEDGER_PRIVATE_DIR/room.json，預設 /workspace/ledger-data/private
 // 用法：
-//   ledgerctl.mjs init  [--url https://duck-ledger.onrender.com]   建立新房間，存設定檔（只需一次）
+//   ledgerctl.mjs init  [--url https://duck-ledger.gokidsouting.workers.dev]   建立新房間，存設定檔（只需一次）
 //   ledgerctl.mjs join  <房間代碼> [--url ...]                     加入既有房間
 //   ledgerctl.mjs add   "房屋稅 六千五" [--date YYYY-MM-DD]       記一筆或多筆（15 類自動分類，可說「昨天」「11/25」）
 //        一次多筆：add "午餐 120 咖啡 60 捷運 40"，或「午餐一百二 咖啡六十 還有 捷運四十」，或多個參數 add "午餐 120" "咖啡 60"
@@ -35,7 +35,7 @@ const DIR = process.env.LEDGER_PRIVATE_DIR || '/workspace/ledger-data/private';
 const CFG = path.join(DIR, 'room.json');
 const CACHE = path.join(DIR, 'cache.json');
 const MIRROR = process.env.LEDGER_MIRROR || '/workspace/ledger-data/ledger.json';
-const DEFAULT_URL = 'https://duck-ledger.onrender.com';
+const DEFAULT_URL = 'https://duck-ledger.gokidsouting.workers.dev';
 const BOT = '聊天記帳';
 
 const args = process.argv.slice(2); const cmd = args.shift();

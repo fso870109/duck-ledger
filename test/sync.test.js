@@ -3,13 +3,13 @@ const assert = require('node:assert');
 const WebSocket = require('ws');
 process.env.PORT = '0'; process.env.SYNC_SECRET = 'test-secret'; process.env.CREATE_LIMIT = '100';
 delete process.env.REDIS_URL;
-const { main, cleanCode } = require('../server.js');
+const { main, cleanCode } = require('../server.js'); const { storeOpts } = require('./storeopt');
 
 let base, srv;
 const call = async (p, body, tok) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', authorization: tok ? 'Bearer ' + tok : '' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 const E = (id, a, u, extra) => Object.assign({ id, d: '2026-12-03', t: '12:30', c: '餐飲美食', n: '午餐', a, by: 'x', u }, extra || {});
 
-test.before(async () => { process.env.PORT = '0'; const { server } = await main(); srv = server; base = 'http://127.0.0.1:' + server.address().port; });
+test.before(async () => { process.env.PORT = '0'; const { server } = await main(await storeOpts()); srv = server; base = 'http://127.0.0.1:' + server.address().port; });
 test.after(() => srv.close());
 
 test('建立房間→第二台用代碼加入→雙向同步、LWW、刪除、WebSocket', async () => {

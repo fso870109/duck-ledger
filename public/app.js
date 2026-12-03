@@ -518,7 +518,7 @@ ${e.by ? `<div class="hint">由「${esc(e.by)}」記錄</div>` : ''}
   const KB_HINT = ENV.ios ? 'iPhone：按「改用打字」，再點鍵盤右下角的 🎤 聽寫，一樣能用說的。' : '也可以按「改用打字」，用鍵盤上的 🎤 聽寫。';
   function voiceBlock() {
     if (ENV.line) return ['LINE 內建瀏覽器不能用語音辨識', '請點右上角「⋯」→「用其他瀏覽器開啟」（Safari／Chrome），再加到主畫面。'];
-    if (!ENV.secure) return ['這個網址不是 https，瀏覽器不開放麥克風', '請用 https://duck-ledger.onrender.com 開啟。'];
+    if (!ENV.secure) return ['這個網址不是 https，瀏覽器不開放麥克風', '請用 https 網址（' + location.host + '）開啟。'];
     if (!SRC) return ['這個瀏覽器不支援語音辨識', '建議改用 Chrome（Android）或 Safari（iPhone）。'];
     return null;
   }
@@ -684,7 +684,7 @@ ${V.pending.map(rowH).join('')}
       if (res.status === 401) { ui.sync = 'bad'; ui.syncMsg = '房間已失效，請重新加入'; rerender(); return; }
       if (res.status !== 200) throw new Error('http ' + res.status);
       const b = res.body;
-      if (b.reset) { // 伺服器資料被清空（免費方案重啟）：把本機全部資料重新上傳
+      if (b.reset) { // 伺服器資料被清空（或遺失）：把本機全部資料重新上傳
         Object.keys(S.entries).concat(Object.keys(S.docs)).forEach((id) => { S.dirty[id] = 1; }); S.since = 0; again = true;
       } else {
         chunk.forEach((id) => { if (rec(id) && rec(id).u === sent[id]) delete S.dirty[id]; });
